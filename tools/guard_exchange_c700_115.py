@@ -21,24 +21,22 @@ State shapes (all plain dicts, no binary layout):
 - A guard slot is ``{"value": int}``, mirroring the 4-byte stack
   slot each caller passes to the two wrappers.
 
-Model-side guards (not binary behavior, stated explicitly): the
-binary performs no range checks and would fault on a dangling
-pointer. The model raises ValueError when a flag is outside
-0..255 or an exchanged value is outside 0..2**32 - 1, so the model
-always stays consistent; tests pin the guards.
+Native-width reads: the binary performs no range checks, so raw
+values are read at the width of their field -- the flag byte
+modulo 256, the exchanged/field30/slot dwords modulo 2**32, and
+the gate qword modulo 2**64 (only its zero-ness is tested).
 """
 
 MASK32 = (1 << 32) - 1
+MASK64 = (1 << 64) - 1
 
 
-def _check_u32(value, name):
-    if not 0 <= value <= MASK32:
-        raise ValueError("%s out of dword range: %r" % (name, value))
+def _u32(value):
+    return value & MASK32
 
 
-def _check_flag(value):
-    if not 0 <= value <= 255:
-        raise ValueError("flag out of byte range: %r" % (value,))
+def _flag(value):
+    return value & 0xFF
 
 
 def gated_object(state):
@@ -51,8 +49,7 @@ def gated_object(state):
     obj = state["object"]
     if obj is None:
         return None
-    _check_flag(obj["flag"])
-    if obj["flag"] == 0:
+    if _flag(obj["flag"]) == 0:
         return None
     return obj
 
@@ -68,11 +65,11 @@ def exchange(state, value):
     (the gate qword) is accepted here only through ``state`` and is
     never dereferenced, exactly as in the binary.
     """
-    _check_u32(value, "value")
+    value = _u32(value)
     obj = gated_object(state)
     if obj is None:
         return 0
-    old = obj["field30"]
+    old = _u32(obj["field30"])
     obj["field30"] = value
     return old
 
@@ -85,8 +82,8 @@ def guard_exchange(state, value):
     same value; the gate qword is forwarded as the exchange's first
     argument, which the exchange never dereferences.
     """
-    _check_u32(value, "value")
-    if not state["gate"]:
+    value = _u32(value)
+    if not (state["gate"] & MASK64):
         return 0
     return exchange(state, value)
 
