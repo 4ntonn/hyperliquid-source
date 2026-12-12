@@ -22,14 +22,23 @@ INNER_SIZE = 0x18
 
 def buffer_inner_teardown(holder):
     """holder: None (inner null), or {"buffer_begin": int|None,
-    "buffer_cap_end": int}. buffer_begin None means a null buffer
+    "buffer_cap_end": int}. None or integer zero means a null buffer
     pointer (buffer free skipped, inner free still runs).
     Returns the ordered op list."""
-    if holder is None:
+    if holder is None or (type(holder) is int and holder == 0):
         return []
     ops = []
-    if holder["buffer_begin"] is not None:
-        ops.append(("free_buffer",
-                    holder["buffer_cap_end"] - holder["buffer_begin"]))
+    begin = holder["buffer_begin"]
+    if begin is not None and not (type(begin) is int and begin == 0):
+        cap_end = holder["buffer_cap_end"]
+        for name, value in (("buffer_begin", begin),
+                            ("buffer_cap_end", cap_end)):
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or not 0 <= value < 1 << 64:
+                raise ValueError(
+                    f"{name} must be an unsigned 64-bit integer")
+        if cap_end < begin:
+            raise ValueError("buffer_cap_end below buffer_begin")
+        ops.append(("free_buffer", cap_end - begin))
     ops.append(("free_inner", INNER_SIZE))
     return ops
