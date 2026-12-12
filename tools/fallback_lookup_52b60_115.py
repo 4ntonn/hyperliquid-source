@@ -25,9 +25,11 @@ holds at that point.
 
 NOT modelled: what the callee computes from (query, index),
 what the object, the array, or the default slot denote, or
-behaviour on dangling pointers. A null object raises, matching
-the binary's unconditional reads of +0xd08/+0xd10 on the
-miss paths; a null array pointer on the array path raises,
+behaviour on dangling pointers. A null object raises only
+on the miss paths, matching the binary's unconditional
+reads of +0xd08/+0xd10 there; on a callee hit the object
+is never read, so a null object still returns the callee
+result; a null array pointer on the array path raises,
 matching the binary's unconditional dereference of that
 pointer plus the index. An out-of-range index is not given a
 binary behaviour here: the binary reads past the array
@@ -54,11 +56,11 @@ def fallback_lookup(obj, query, index, callee):
     Returns the resolved pointer (or None on the default path
     when the default slot is null).
     """
-    if obj is None:
-        raise ValueError("null object pointer")
     result = callee(query, index)
     if result is not None:
         return result
+    if obj is None:
+        raise ValueError("null object pointer")
     array = obj["array_0xd10"]
     if array is None:
         raise ValueError("null array pointer at +0xd10")
