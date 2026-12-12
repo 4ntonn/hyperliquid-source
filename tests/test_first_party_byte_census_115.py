@@ -51,12 +51,95 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
         self.assertIn('node115-fp-held-identity-154cd10', {r['id'] for r in fp_rows})
         self.assertEqual(next(r for r in dep_rows if r['id'] == 'node115-held-identity-15d3ff0')['dependency'],
                          'rust-std')
-        self.assertEqual(len(dep_rows), 65430)
+        self.assertEqual(len(dep_rows), 65660)
         self.assertEqual(sum(c['windows'] for c in coverage['components'].values()), 4517)
         self.assertEqual(
             sum(c['bytes'] for c in coverage['components'].values()),
             sum(r['bytes'] for r in fp_rows),
         )
+
+    def test_nested_map_drops_and_rejected_iterator_predictions(self):
+        from freeze_snapshot_115 import read_va
+
+        path = 'research/work-items/RE-002-node115-l1map-nested-drops'
+        packet = ROOT / path
+        report = json.loads((packet / 'comparison.json').read_bytes())
+        image = (ROOT / 'artifacts/node/115/hl-node').read_bytes()
+        self.assertEqual(byte_progress.digest(image), report['target_sha256'])
+        for name, digest in report['inputs'].items():
+            self.assertEqual(byte_progress.digest((ROOT / name).read_bytes()), digest, name)
+        original = (packet / 'unlinked.bin').read_bytes()
+        placed = (packet / 'placed.bin').read_bytes()
+        self.assertEqual((len(original), len(placed)), (106252, 106252))
+        registry = json.loads((ROOT / 'research/byte-windows.json').read_bytes())
+        rows = {r['start']: r for r in registry['windows']}
+        changed = {a for a, row in rows.items() if row['evidence'] == path + '/comparison.json'}
+        self.assertEqual(len(changed), 275)
+        prior = {a for a in changed if 'prior_candidate' in rows[a]}
+        self.assertEqual(len(prior), 45)
+        self.assertEqual(sum(rows[a]['end']-a for a in prior), 7343)
+        self.assertEqual(sum(rows[a]['end']-a for a in changed - prior), 39715)
+        calls = {p[k] for p in report['paths'] for k in ('local', 'pair', 'outer')}
+        self.assertEqual((len(report['paths']), len(calls)), (14, 40))
+        self.assertEqual(len(report['candidates']), 22)
+        self.assertEqual([len(report[k]) for k in ('records', 'rejected', 'iterators')], [379, 168, 17])
+        accepted = {r['start'] for r in report['records']}
+        self.assertTrue(calls | changed <= accepted)
+        controls = lsda_count = 0
+        extent = 0
+        seen = set()
+        for kind in ('records', 'iterators', 'rejected'):
+            for rec in report[kind]:
+                a = rec['start']
+                self.assertNotIn(a, seen)
+                seen.add(a)
+                self.assertIn(a, report['candidates'][rec['symbol']])
+                size, off = rec['end'] - a, rec['source_offset']
+                extent += size
+                raw = bytearray(original[off:off+size])
+                actual = read_va(image, a, size)
+                self.assertEqual(byte_progress.digest(raw), rec['compiler_sha256'])
+                self.assertEqual(byte_progress.digest(actual), rec['target_sha256'])
+                for f in rec['fields']:
+                    pos = f['offset']
+                    self.assertEqual((f['width'], f['addend'], raw[pos:pos+4]), (4, -4, bytes(4)))
+                    struct.pack_into('<i', raw, pos, f['destination'] - 4 - a - pos)
+                    if kind == 'records':
+                        self.assertNotEqual(struct.unpack_from('<i', actual, pos)[0],
+                                            f['destination'] - 3 - a - pos)
+                        controls += 1
+                self.assertEqual(raw, placed[off:off+size])
+                self.assertEqual(byte_progress.digest(raw), rec['source_body_sha256'])
+                if kind == 'rejected':
+                    self.assertNotIn(a, changed)
+                    self.assertNotEqual(raw, actual)
+                    self.assertEqual([i for i in range(size) if raw[i] != actual[i]], rec['differences'])
+                    continue
+                self.assertEqual(raw, actual)
+                self.assertIsNone(rows[a]['relocations'])
+                self.assertEqual(rows[a]['source']['body_sha256'], rec['target_sha256'])
+                if kind == 'iterators':
+                    self.assertNotIn(a, changed)
+                    continue
+                self.assertEqual(rows[a]['dependency'], 'rust-core')
+                if a in prior:
+                    old = rows[a]['prior_candidate']
+                    self.assertTrue(rows[a]['id'].startswith('node115-w20-unattributed-b-'))
+                    self.assertIsNotNone(old['relocations'])
+                    self.assertEqual(old['source']['body_sha256'], rec['compiler_sha256'])
+                unwind = rec['unwind']
+                if unwind['lsda']:
+                    table = bytes.fromhex(unwind['lsda_bytes'])
+                    self.assertEqual(read_va(image, int(unwind['lsda'], 16), len(table)), table)
+                    lsda_count += 1
+        self.assertEqual(extent, len(original))
+        self.assertEqual((controls, lsda_count), (920, 45))
+        self.assertEqual(controls, report['operand_controls'])
+        self.assertEqual(len(report['nearest_failures']), 4)
+        for failure in report['nearest_failures']:
+            trial = bytes.fromhex(failure['trial'])
+            self.assertIn(failure['start'], accepted)
+            self.assertNotEqual(trial, read_va(image, failure['start'], len(trial)))
 
     def test_map_recursive_insert_placements_and_search_exclusions(self):
         from freeze_snapshot_115 import read_va
