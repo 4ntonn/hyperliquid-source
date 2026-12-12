@@ -51,7 +51,7 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
         self.assertIn('node115-fp-held-identity-154cd10', {r['id'] for r in fp_rows})
         self.assertEqual(next(r for r in dep_rows if r['id'] == 'node115-held-identity-15d3ff0')['dependency'],
                          'rust-std')
-        self.assertEqual(len(dep_rows), 65404)
+        self.assertEqual(len(dep_rows), 65415)
         self.assertEqual(sum(c['windows'] for c in coverage['components'].values()), 4517)
         self.assertEqual(
             sum(c['bytes'] for c in coverage['components'].values()),
@@ -71,8 +71,48 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
         finite = (packet / 'finite-code.bin').read_bytes()
         self.assertEqual((len(original), len(placed), len(finite)), (66332, 66332, 37656))
         registry = json.loads((ROOT / 'research/byte-windows.json').read_bytes())
-        rows = {r['start']: r for r in registry['windows'] if r['evidence'] == path + '/comparison.json'}
+        # Recheck every original placement, including the nine preserved
+        # candidates whose final cleanup has since been independently linked.
+        rows = {}
+        current = {r['start']: r for r in registry['windows'] if r['target'] == 'node115'}
+        for entry in current.values():
+            row = entry if entry['evidence'] == path + '/comparison.json' else entry.get('prior_candidate', {})
+            if row.get('evidence') == path + '/comparison.json':
+                rows[entry['start']] = row
         self.assertEqual(len(rows), 16)
+        linked_path = 'research/work-items/RE-002-node115-l1map-insert-recursing-link'
+        linked = ROOT / linked_path
+        updates = json.loads((linked / 'linked-comparison.json').read_bytes())
+        self.assertEqual(updates['target_sha256'], report['target_sha256'])
+        source = (linked / 'source-code.bin').read_bytes()
+        archive = (linked / 'linked-code.bin').read_bytes()
+        self.assertEqual((len(source), len(archive)), (4184, 58576))
+        predictions = {r['start']: r for r in updates['records']}
+        self.assertEqual(len(predictions), 14)
+        self.assertTrue(predictions.keys() <= rows.keys())
+        self.assertEqual({v for v in predictions if rows[v]['relocations']},
+                         {v for v in rows if rows[v]['relocations']})
+        for va, prediction in predictions.items():
+            self.assertEqual(prediction['id'], current[va]['id'])
+            self.assertEqual(byte_progress.digest(source), prediction['source_sha256'])
+            out = bytearray(source)
+            for offset, kind, addend, index in prediction['fields']:
+                self.assertIn(kind, (2, 4, 9))
+                self.assertEqual(out[offset:offset+4], bytes(4))
+                value = prediction['bindings'][index] + addend - va - offset
+                struct.pack_into('<i', out, offset, value)
+            off = prediction['offset']
+            self.assertEqual(out, read_va(image, va, len(source)))
+            self.assertEqual(out, archive[off:off+len(source)])
+            self.assertEqual(current[va]['source']['body_sha256'], byte_progress.digest(out))
+            self.assertIsNone(current[va]['relocations'])
+            if rows[va]['relocations']:
+                self.assertEqual(current[va]['source']['path'], linked_path + '/linked-code.bin')
+                self.assertEqual(current[va]['source']['offset'], off)
+                self.assertEqual(len(prediction['rejected_tuple_controls']), 1)
+                self.assertGreater(prediction['rejected_tuple_controls'][0]['mismatches'], 0)
+            else:
+                self.assertEqual(current[va], rows[va])
         callers = {q['target']: q['sites'] for q in report['callers']}
         self.assertEqual((len(callers), sum(map(len, callers.values()))), (60, 67))
         witnesses = {q['start'] for q in report['witnesses']}
@@ -113,7 +153,7 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
                 self.assertIsNone(row['relocations'])
                 self.assertLessEqual(len(rec['choices']), 1)
                 continue
-            # Exactly one unbound PLT32. Neither trial enters the registered body.
+            # Exactly one unbound PLT32. Neither trial enters this earlier candidate.
             self.assertEqual(row['relocations']['pointer'], ['records', i, 'relocations'])
             f, = rec['relocations']
             pos = f['offset']
