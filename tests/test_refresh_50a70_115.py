@@ -277,6 +277,40 @@ def main():
     check("vtable slot compared at qword width",
           hooks.events == [("delete", "old", DELETE_SIZE)])
 
+    class ThrowingHooks(Hooks):
+        def __init__(self, fail):
+            super().__init__(vtable_map={"old": GLOBAL_VALUE})
+            self.fail = fail
+
+        def build(self, field, temp, lock):
+            super().build(field, temp, lock)
+            if self.fail == "build":
+                raise RuntimeError("build failed")
+
+        def merge(self, field, temp):
+            super().merge(field, temp)
+            if self.fail == "merge":
+                raise RuntimeError("merge failed")
+
+    for fail, want, counter, ptr in (
+            ("build", ["enter", "build", "teardown",
+                       "teardown", "exit"], 0, "old"),
+            ("merge", ["enter", "build", "refresh", "delete",
+                       "merge", "teardown", "teardown",
+                       "exit"], 1, "new")):
+        hooks = ThrowingHooks(fail)
+        source = Source(counter=0, flag=0, ptr_field="old")
+        try:
+            refresh(Dest(byte0=0), source, hooks)
+            check("throwing %s propagates" % fail, False)
+        except RuntimeError:
+            check("throwing %s propagates" % fail, True)
+        check("throwing %s cleanup order" % fail,
+              kinds(hooks.events) == want)
+        check("throwing %s state" % fail,
+              source.counter == counter
+              and source.ptr_field == ptr)
+
     print("%d checks pass" % len(CHECKS))
 
 
