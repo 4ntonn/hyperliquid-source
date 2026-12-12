@@ -129,6 +129,37 @@ def test_unmapped_selection_raises():
     raise AssertionError("unmapped element slot must raise")
 
 
+def test_unmapped_selection_releases_before_raising():
+    # The landing pad releases the +0x9c8 member and resumes
+    # unwinding: acquire is matched by release even when the
+    # selection dereference raises.
+    events = []
+    try:
+        guarded_convert(make_owner(0x1000, 0x2000, 0x3000), {}, events)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unmapped element slot must raise")
+    assert events == [("acquire", "mutex-token"),
+                      ("release", "mutex-token")], events
+
+
+def test_unmapped_predicate_releases_before_raising():
+    # Selection succeeds but the converter's +0x58 read is
+    # unmapped: still acquire -> release, no convert event.
+    memory = {0x1000 - 0x18: 0x8000, 0x8000: 0x1000AB}
+    events = []
+    try:
+        guarded_convert(make_owner(0x1000, 0x2000, 0x3000),
+                        memory, events)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("unmapped predicate field must raise")
+    assert events == [("acquire", "mutex-token"),
+                      ("release", "mutex-token")], events
+
+
 def test_release_is_last_even_when_flag_clear():
     memory = {0x1000 - 0x18: 0x42, 0x42: 0x5000, 0x5000 + 0x58: 9}
     events = []
@@ -148,6 +179,8 @@ if __name__ == "__main__":
         test_target_read_at_qword_width,
         test_null_owner_raises,
         test_unmapped_selection_raises,
+        test_unmapped_selection_releases_before_raising,
+        test_unmapped_predicate_releases_before_raising,
         test_release_is_last_even_when_flag_clear,
     ]
     for test in tests:
