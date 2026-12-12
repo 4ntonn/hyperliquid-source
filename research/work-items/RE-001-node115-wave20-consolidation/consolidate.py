@@ -157,7 +157,7 @@ def apply_placements(merged, evidence):
                               ('rmp-visitor-peer', 52, 71391), ('rmp-visitor-runs', 19, 11192),
                               ('clone-growth', 5, 606), ('tokio-timer', 1, 8291),
                               ('sysroot-shared-bindings', 4, 24129),
-                              ('demangle-layout', 2, 6826)):
+                              ('demangle-layout', 2, 6826), ('nested-drops', 45, 106252)):
         place_packet(merged, evidence, name, count, size)
 
 
@@ -244,10 +244,17 @@ def place_packet(merged, evidence, name, count, expected_bytes):
         kind = 'Rust L1Map occupied entry'
         basis = 'Ordered panic records, disjoint calls and nearest matching drop helpers bind the references.'
     report, archive = packet + 'linked-comparison.json', packet + 'linked-code.bin'
+    if name == 'nested-drops':
+        packet = 'research/work-items/RE-002-node115-l1map-nested-drops/'
+        report, archive = packet + 'comparison.json', packet + 'placed.bin'
+        kind = 'Rust 1.95.0 nested map drop glue'
+        basis = 'Tree iterator calls use separate whole-function matches. Layout attribution only.'
     raw, code = (ROOT / report).read_bytes(), (ROOT / archive).read_bytes()
     doc = json.loads(raw)
     assert doc['target_sha256'] == TARGET_SHA256
-    if name == 'rmp-encode':
+    if name == 'nested-drops':
+        assert sha(code) == 'a3a862ddae8111ecdd6a0a3239e77adef518e704ac8c317357ff7e679e02b867'
+    elif name == 'rmp-encode':
         # The mixed encoder archive also contains pre-Wave-20 and new FDEs.
         assert sha(code) == 'a42883f07295ea15c559b7c35269bf519b1796472a69b75de126487b7dffe2b3'
     elif name == 'rmp-serializer':
@@ -267,7 +274,16 @@ def place_packet(merged, evidence, name, count, expected_bytes):
     by_id = {w['id']: w for w in merged}
     seen = set()
     for rec in doc['records']:
-        uid = rec['id']
+        if name == 'nested-drops':
+            # The same layouts also occur outside Wave 20 and in prior placements.
+            uid = f"node115-w20-unattributed-b-{rec['start']:x}"
+            if uid not in by_id or by_id[uid]['relocations'] is None:
+                continue
+            assert rec['source_body_sha256'] == rec['target_sha256'] and len(rec['fields']) == 2
+            rec = dict(rec, offset=rec['source_offset'], length=rec['end']-rec['start'],
+                       sha256=rec['target_sha256'])
+        else:
+            uid = rec['id']
         assert uid not in seen
         if name in ('location-order', 'rmp-encode', 'rmp-serializer', 'rmp-shared', 'tokio-runtime',
                     'l1map-entries', 'tokio-worker', 'rmp-visitor-peer', 'rmp-visitor-runs',
@@ -308,6 +324,9 @@ def place_packet(merged, evidence, name, count, expected_bytes):
             assert rec['status'] == 'upgrade' and rec['prior_sha256'] == rec['unlinked_sha256']
             assert rec['builds'] and all(b['controls'] for b in rec['builds'])
             original = rec['prior_sha256']
+        elif name == 'nested-drops':
+            assert w['dependency'] == 'rust-core' and w['start'] == rec['start']
+            original = rec['compiler_sha256']
         elif name == 'demangle-layout':
             assert w['dependency'] == rec['dependency'] == 'rust-std'
             assert 'rustc_demangle' in rec['source_symbol'] and rec['candidate_count'] == 1

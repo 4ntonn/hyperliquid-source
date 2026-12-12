@@ -36,13 +36,15 @@ class Wave20Consolidation115(unittest.TestCase):
         merged = self.mod.plan(self.registry)[1]
         original = {w['id']: w for w in merged}
         promoted = [w for w in self.registry['windows'] if w['id'] in original and 'prior_candidate' in w]
-        self.assertEqual((len(promoted), sum(w['end'] - w['start'] for w in promoted)), (3274, 895977))
+        self.assertEqual((len(promoted), sum(w['end'] - w['start'] for w in promoted)), (3319, 903320))
         for row in promoted:
             prior = row.copy()
             prior.update(prior.pop('prior_candidate'))
             self.assertEqual(prior, original[row['id']])
             self.assertEqual(row['source']['body_sha256'], row['target_body_sha256'])
             self.assertNotEqual(prior['source']['body_sha256'], row['target_body_sha256'])
+        nested = [r for r in promoted if r['source_kind'] == 'Rust 1.95.0 nested map drop glue']
+        self.assertEqual((len(nested), sum(r['end'] - r['start'] for r in nested)), (45, 7343))
         entries = [r for r in promoted if r['id'].startswith('node115-w20-fp-base-node-forks-')]
         self.assertEqual((len(entries), sum(r['end'] - r['start'] for r in entries)), (6, 751))
         self.assertTrue(all('dependency' not in r for r in entries))
