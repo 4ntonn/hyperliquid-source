@@ -49,3 +49,39 @@ def test_size_is_end_minus_begin_not_capacity():
     assert teardown((1000, 1000 + 7), (None, 0), (None, 0), None) == [
         ("sized_delete", "A", 1000, 7),
     ]
+
+
+def test_invalid_buffers_rejected():
+    bad = [
+        ((200, 100), (None, 0), (None, 0), None),   # end below begin
+        ((True, 10), (None, 0), (None, 0), None),   # bool begin
+        ((100, True), (None, 0), (None, 0), None),  # bool end
+        ((100.5, 200), (None, 0), (None, 0), None),  # fractional
+        ((-8, 100), (None, 0), (None, 0), None),    # negative
+        ((100, 1 << 64), (None, 0), (None, 0), None),  # wider than qword
+        # A valid A must not mask an invalid later buffer.
+        ((100, 140), (300, 200), (None, 0), "r"),
+    ]
+    for args in bad:
+        try:
+            teardown(*args)
+        except ValueError:
+            continue
+        raise AssertionError("expected ValueError for %r" % (args,))
+
+
+def test_zero_pointer_skips_end_and_reference():
+    # Each TEST %rdi precedes the corresponding end load. Null buffers
+    # never inspect the end field and a zero +0x48 skips the release.
+    assert teardown((0, None), (100, 110), (0, object()), 0) == [
+        ("sized_delete", "B", 100, 10),
+    ]
+
+
+def test_pointer_width_and_null_distinct_from_empty():
+    maximum = (1 << 64) - 1
+    assert teardown((1, maximum), (0, -1), (maximum, maximum), maximum) == [
+        ("sized_delete", "A", 1, maximum - 1),
+        ("sized_delete", "C", maximum, 0),
+        ("release", maximum),
+    ]

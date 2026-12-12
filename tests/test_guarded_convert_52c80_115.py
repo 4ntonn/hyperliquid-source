@@ -129,6 +129,85 @@ def test_unmapped_selection_raises():
     raise AssertionError("unmapped element slot must raise")
 
 
+def test_unmapped_reads_stop_without_simulating_unwind():
+    for memory in ({}, {0x1000 - 0x18: 0x8000, 0x8000: 0x1000AB}):
+        events = []
+        try:
+            guarded_convert(make_owner(0x1000, 0x2000, 0x3000), memory, events)
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("missing input must raise")
+        assert events == [("acquire", "mutex-token")], events
+
+
+def test_conversion_unwind_releases_original_member_once():
+    from unittest.mock import patch
+    import guarded_convert_52c80_115 as model
+
+    failure = RuntimeError("injected unwind")
+    for first, memory in ((0x1000, {0x1000 - 0x18: 0x8000}),
+                          (0x2000, {0x3000 - 8: 0x5000, 0x51e8: 0x8000})):
+        events = []
+        owner = make_owner(first, 0x2000, 0x3000)
+
+        def convert(mem, element):
+            assert mem is memory and element == 0x8000
+            owner["mutex_0x9c8"] = "replacement"
+            raise failure
+
+        with patch.object(model, "predicate_value", convert):
+            try:
+                guarded_convert(owner, memory, events)
+            except RuntimeError as exc:
+                assert exc is failure
+            else:
+                raise AssertionError("expected the original exception")
+        assert events == [("acquire", "mutex-token"),
+                          ("release", "mutex-token")], events
+
+
+def test_owner_load_order_before_selection():
+    reads = []
+
+    class Owner(dict):
+        def __getitem__(self, key):
+            reads.append(key)
+            return super().__getitem__(key)
+
+    owner = Owner(make_owner(0x1000, 0x2000, 0x3000))
+    memory = {0x1000 - 0x18: 0x42, 0x42: 0x5000, 0x5000 + 0x58: 0}
+    assert guarded_convert(owner, memory) == 0x5001
+    assert reads == ["mutex_0x9c8", "slot_0xb50", "slot_0xb68", "slot_0xb58"]
+
+
+def test_converter_exception_ranges_in_node_115():
+    import hashlib
+    from freeze_snapshot_115 import TARGET, SHA256, read_va
+
+    data = TARGET.read_bytes()
+    import struct
+
+    assert hashlib.sha256(data).hexdigest() == SHA256
+    for fde, start, length, table in (
+        (0x13d9bd4, 0x5d52c80, 0x68, 0x4083d2),
+        (0x13d9c04, 0x5d52c70, 0x10, 0x4083de),
+    ):
+        pc, size, aug, lsda = struct.unpack("<iIBi", read_va(data, fde + 8, 13))
+        assert (fde + 8 + pc, size, aug, fde + 17 + lsda) == (start, length, 4, table)
+    for va, expected in (
+        (0x4083d2, "ffff0108 17050000 37055c00"),  # acquire, conversion
+        (0x4083de, "ffff0104 0b050000"),           # resume in cold FDE
+        (0x5d52c97, "e8a49d3100 488b83500b0000 488b93680b0000 483b83580b0000"),
+        (0x5d52cb3, "488b78e8 e8840e1b00 4889ef 89c3 e82a263800"),
+        (0x5d52cdc, "f30f1efa 4889c3 e988ffffff"),
+        (0x5d52c70, "4889ef e878263800 4889df e8d0dd6900"),
+        (0x5f03b40, "f30f1efa 488b07 4883785800 0f94c0 c3"),
+    ):
+        raw = bytes.fromhex(expected)
+        assert read_va(data, va, len(raw)) == raw, hex(va)
+
+
 def test_release_is_last_even_when_flag_clear():
     memory = {0x1000 - 0x18: 0x42, 0x42: 0x5000, 0x5000 + 0x58: 9}
     events = []
@@ -148,6 +227,10 @@ if __name__ == "__main__":
         test_target_read_at_qword_width,
         test_null_owner_raises,
         test_unmapped_selection_raises,
+        test_unmapped_reads_stop_without_simulating_unwind,
+        test_conversion_unwind_releases_original_member_once,
+        test_owner_load_order_before_selection,
+        test_converter_exception_ranges_in_node_115,
         test_release_is_last_even_when_flag_clear,
     ]
     for test in tests:

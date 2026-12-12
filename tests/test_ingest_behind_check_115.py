@@ -131,6 +131,51 @@ class GateTests(unittest.TestCase):
                 make_source("3", []), make_third(),
                 recording_selector(0, []), {})
 
+    def test_zero_index_avoids_selector_inputs(self):
+        # 0x5ebd14f jumps past all of the wrapper's loads.
+        third = {}
+        source = {"struct40": {"count": (1 << 32) + 1, "link": {}}}
+        out = subject.check_ingest_behind(source, third, None, {})
+        self.assertEqual((out["code"], third), (0, {"f390": 0}))
+
+    def test_gate_uses_al_but_wrapper_preserves_high_bytes(self):
+        for word in (0x101, 0x80000001, -255):
+            seen = []
+            selector = recording_selector(word, seen)
+            result = subject.wrapper_value(1, "s", (), (), selector)
+            self.assertEqual(result, (word & 0xffffffff) ^ 1)
+            third = make_third()
+            out = subject.check_ingest_behind(make_source(2, []), third, selector, {})
+            self.assertEqual(out["message"], subject.BOTTOM_MSG)
+            self.assertIsNone(third["f390"])
+
+    def test_scan_uses_reloaded_count_with_original_array_and_index(self):
+        for initial, later, records, error in (
+            (4, 2, [[8], [0]], False),
+            (2, 3, [[8], [1 << 64]], True),
+            (3, 0xffffffff, [], False),
+        ):
+            source = make_source(initial, records)
+            third = make_third()
+
+            def selector(_, index, rec1, rec2):
+                self.assertEqual(index, initial - 1)
+                # R14 retains the link, while the count reload uses a
+                # second load through source + 0x40.
+                source["struct40"] = {"count": later}
+                return 0
+
+            out = subject.check_ingest_behind(source, third, selector, {})
+            self.assertEqual(out["message"], subject.UPPER_MSG if error else None)
+            self.assertEqual(third["f390"], None if error else initial - 1)
+
+    def test_qword_zero_stops_before_missing_later_record(self):
+        third = make_third()
+        out = subject.check_ingest_behind(
+            make_source(3, [[1 << 64]]), third, recording_selector(0, []), {})
+        self.assertEqual(out["message"], subject.UPPER_MSG)
+        self.assertIsNone(third["f390"])
+
     def test_native_width_reads(self):
         # Count is signed32 at struct + 0x650: 2**32 + 1 reads as 1,
         # so the fast path runs and the selector is never called.
