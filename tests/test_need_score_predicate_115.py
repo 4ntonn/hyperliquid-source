@@ -125,6 +125,45 @@ def test_score_scan_past_end_is_a_guard_error():
         raise AssertionError("expected ValueError")
 
 
+def test_nonzero_need_never_reads_scores():
+    # The predicate returns 1 on the first nonzero need sum without
+    # touching the score array, so an object with no "scores" (and no
+    # gate fields) still answers instead of raising the guard error.
+    assert predicate({"needs": [(16, 0, 0)] + [(0, 0, 0)] * 4}) == 1
+
+
+def test_negative_bound_never_reads_scores():
+    # All needs zero and bound -1 (count 1): the scan reads no score,
+    # so a missing "scores" field is not an error on this path either.
+    assert predicate({"needs": ZERO_NEEDS, "flag": 0, "count": 1}) == 0
+
+
+def test_gate_precedes_each_score_base_load():
+    reads = []
+
+    class Traced(dict):
+        def __getitem__(self, key):
+            reads.append(key)
+            if key == "scores":
+                return [0.0, 0.0] if reads.count(key) == 1 else [0.0, 1.0]
+            return super().__getitem__(key)
+
+    assert predicate(Traced(needs=ZERO_NEEDS, flag=0, count=3)) == 1
+    assert reads == ["needs", "flag", "count", "scores", "flag", "count", "scores"]
+    reads.clear()
+    assert predicate(Traced(needs=ZERO_NEEDS, flag=1)) == 0
+    assert reads == ["needs", "flag", "scores", "flag"]
+
+
+def test_missing_score_after_admitted_index_raises():
+    try:
+        predicate({"needs": ZERO_NEEDS, "flag": 0, "count": 2})
+    except ValueError as exc:
+        assert "scores" in str(exc)
+    else:
+        raise AssertionError("expected missing score array guard")
+
+
 def test_packet_files_present():
     for name in ("README.md", "records.json", "MANIFEST.sha256",
                  "verify.py", "export_excerpts.py", "census.py",

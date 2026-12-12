@@ -63,20 +63,17 @@ Behavior (one function, end to end)
    slot address is returned.
 6. Cleanup: a throw from _M_need_rehash or the rehash callee runs
    the landing pad at 0x5f0e84e, which deletes the new node with
-   the sized operator delete[] (0x28 bytes) and resumes unwinding.
-   Throws from the hash/memcmp region have no landing pad in the
-   LSDA, and operator new throwing needs no cleanup (nothing is
-   stored yet). The model does not raise through step 6; the pad
-   is recorded in the packet, not simulated.
-
-The rehash helper below is a reference aid implementing the
-placement rules recorded by the neighbouring rehash packet; the
-claim of this packet is the call site, the argument passing and
-the bucket recomputation, not the helper's slot bytes. Tests use
-it only to prove that find/insert still works across a rebuild.
+   the sized operator delete (0x28 bytes) and resumes unwinding.
+   Python propagates the failure without linking the pending node.
+   The rehash callee restores the saved field on allocation failure.
+   Native deallocation and the policy implementation are outside
+   this model.
 """
 
-HEAD = object()  # marker for "the slot holds the head-field address"
+if __package__:
+    from .hash_table_rehash_115 import HEAD, Table as _Table, rehash as _reference_rehash
+else:
+    from hash_table_rehash_115 import HEAD, Table as _Table, rehash as _reference_rehash
 
 
 class Node(object):
@@ -92,14 +89,13 @@ class Node(object):
         return "Node(%r, hash=%r)" % (self.key, self.hash_code)
 
 
-class Table(object):
+class Table(_Table):
     """Container fields +0x00/+0x08/+0x10/+0x18 (+0x28 saved field)."""
 
     def __init__(self, bucket_count, field_0x28=None):
-        self.buckets = [None] * bucket_count  # +0x00, +0x08 = len
-        self.head = None                      # +0x10
-        self.size = 0                         # +0x18
-        self.field_0x28 = field_0x28          # +0x28 (opaque)
+        super().__init__([None] * bucket_count, bucket_count, None,
+                         field_0x28=field_0x28)
+        self.size = 0  # +0x18
 
     def nodes_in_order(self):
         out = []
@@ -125,37 +121,6 @@ def _set_next(marker, table, node):
         marker.next = node
 
 
-def _reference_rehash(table, new_count):
-    """Rebuild the bucket array following the rehash packet's rules.
-
-    Detach the list, then place each node in old-list order:
-    bucket = hash % new_count; an occupied slot splices the node
-    directly after its before-node; an empty slot makes the node
-    the new head, stores the head-field address in the slot, and
-    (only when the node has a successor in the new list) rewrites
-    the most-recently-started bucket's slot to the node. The
-    single-bucket case (new_count == 1) falls out of the same
-    rules with a one-slot array.
-    """
-    old_nodes = table.nodes_in_order()
-    table.head = None
-    table.buckets = [None] * new_count
-    prev_started = 0
-    for node in old_nodes:
-        bucket = node.hash_code % new_count  # div fault on 0, as in-window
-        slot = table.buckets[bucket]
-        if slot is not None:
-            node.next = _deref(slot, table.head)
-            _set_next(slot, table, node)
-        else:
-            node.next = table.head
-            table.head = node
-            table.buckets[bucket] = HEAD
-            if node.next is not None:
-                table.buckets[prev_started] = node
-            prev_started = bucket
-
-
 def find_or_insert(table, key, hash_code, need_rehash, rehash=None):
     """Find ``key`` or insert it; return ``(node, was_inserted)``.
 
@@ -165,8 +130,7 @@ def find_or_insert(table, key, hash_code, need_rehash, rehash=None):
     ``rehash(table, new_count, saved_field_0x28)``.
     """
     if rehash is None:
-        def rehash(t, nc, _saved):
-            _reference_rehash(t, nc)
+        rehash = _reference_rehash
     count = len(table.buckets)
     bucket = hash_code % count  # no zero guard in-window
     marker = table.buckets[bucket]
