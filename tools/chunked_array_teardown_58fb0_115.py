@@ -20,6 +20,7 @@ well-formed, and chunk pointers point at 0x200-byte blocks.
 """
 
 CHUNK_SIZE = 0x200
+MASK64 = (1 << 64) - 1
 
 
 def chunked_array_teardown(holder):
@@ -28,8 +29,15 @@ def chunked_array_teardown(holder):
     Returns the ordered op list."""
     if holder is None:
         return []
+    # inner_count is the qword at holder+0x08: reject negative,
+    # fractional or wider-than-qword values instead of emitting a
+    # negative or fractional inner free size.
+    if not isinstance(holder["inner_count"], int) \
+            or isinstance(holder["inner_count"], bool) \
+            or not 0 <= holder["inner_count"] <= MASK64:
+        raise ValueError("inner_count must be an unsigned 64-bit integer")
     ops = []
     for _slot in holder["slots"]:
         ops.append(("free_chunk", CHUNK_SIZE))
-    ops.append(("free_inner", holder["inner_count"] * 8))
+    ops.append(("free_inner", (holder["inner_count"] * 8) & MASK64))
     return ops

@@ -32,6 +32,7 @@ ROUTINES = {
 }
 
 OWNER_SEQUENCE = [0x5D5A2E0, 0x5D5A270, 0x5D5A200]
+MASK64 = (1 << 64) - 1
 
 
 def visited_slot_count(slot_start_index, slot_bound_index):
@@ -46,10 +47,17 @@ def chunked_array_teardown(holder, chunk_size):
     Returns the ordered op list."""
     if holder is None:
         return []
+    # inner_count is the qword at holder+0x08: reject negative,
+    # fractional or wider-than-qword values instead of emitting a
+    # negative or fractional inner free size.
+    if not isinstance(holder["inner_count"], int) \
+            or isinstance(holder["inner_count"], bool) \
+            or not 0 <= holder["inner_count"] <= MASK64:
+        raise ValueError("inner_count must be an unsigned 64-bit integer")
     ops = []
     for _slot in holder["slots"]:
         ops.append(("free_chunk", chunk_size))
-    ops.append(("free_inner", holder["inner_count"] * 8))
+    ops.append(("free_inner", (holder["inner_count"] * 8) & MASK64))
     return ops
 
 
