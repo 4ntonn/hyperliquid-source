@@ -39,8 +39,9 @@ def dispose_field(field):
         return "skip_short_field"
     if field[0] != "heap":
         raise ValueError("unknown field kind %r" % (field[0],))
-    _check_size("capacity", field[1])
-    return ("free_field", field[1] + 1)
+    capacity = field[1]
+    _check_size("capacity", capacity)
+    return ("free_field", (capacity + 1) & MASK64)
 
 
 def record_teardown(holder):
@@ -48,9 +49,8 @@ def record_teardown(holder):
     "buffer": None|size}.
     Returns the ordered op list."""
     elements = holder["elements"]
-    if holder["buffer"] is not None:
-        _check_size("buffer", holder["buffer"])
-    if holder["buffer"] is None:
+    buffer = holder["buffer"]
+    if buffer is None:
         if elements:
             raise ValueError("null buffer with a non-empty range")
         return ["return_null_buffer"]
@@ -64,5 +64,13 @@ def record_teardown(holder):
                 ops.append((index, field_index, op[0], op[1]))
             else:
                 ops.append((index, field_index, op))
-    ops.append(("free_buffer", holder["buffer"]))
+    # The empty range branches past 0x5d5949a. Both nonempty exits
+    # reload begin before testing it and reading the final span.
+    if elements:
+        buffer = holder["buffer"]
+    if buffer is None:
+        ops.append("return_null_buffer")
+    else:
+        _check_size("buffer", buffer)
+        ops.append(("free_buffer", buffer))
     return ops

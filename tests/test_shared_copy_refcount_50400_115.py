@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 from shared_copy_refcount_50400_115 import (  # noqa: E402
-    copy_shared, make_source)
+    copy_shared, copy_shared_by_address, make_source)
 
 BASE = bytes(range(16))
 ALT = bytes(range(0x20, 0x30))
@@ -133,3 +133,33 @@ def test_count_read_at_native_dword_width():
         _assert_value_error(lambda c=control: copy_shared(
             make_source(BASE, ALT, None), c, True))
         assert control["count"] == bad
+
+
+def test_copied_second_qword_selects_the_increment_target():
+    a, b = 0x100, 0x100000100
+    first = b"abcdefgh" + a.to_bytes(8, "little")
+    second = b"ABCDEFGH" + b.to_bytes(8, "little")
+    controls = {a: {"count": 71}, b: {"count": -1}}
+    dest, ops = copy_shared_by_address(make_source(first, second, 257), controls, 256)
+    assert dest == second and ops == [("copy", "alt"), ("lock_add", controls[b], 0)]
+    assert controls == {a: {"count": 71}, b: {"count": 0}}
+    dest, ops = copy_shared_by_address(make_source(first, second, 256), controls, -1)
+    assert dest == first and ops == [("copy", "base"), ("add", controls[a], 72)]
+    assert controls == {a: {"count": 72}, b: {"count": 0}}
+
+
+def test_null_after_copy_skips_flag_and_lookup_on_both_paths():
+    null = bytes([255]) * 8 + bytes(8)
+    for selector, kind in ((None, "base"), ({"byte_68": -1}, "alt")):
+        source = {"selector": selector, kind: null}
+        assert copy_shared_by_address(source, {}, None) == (null, [("copy", kind)])
+
+
+def test_nonzero_address_needs_mapped_control():
+    base = bytes(8) + (1 << 63).to_bytes(8, "little")
+    try:
+        copy_shared_by_address({"selector": None, "base": base}, {}, 1)
+    except KeyError as exc:
+        assert exc.args == (1 << 63,)
+        return
+    raise AssertionError("unmapped control accepted")

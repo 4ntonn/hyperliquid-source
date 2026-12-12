@@ -181,7 +181,42 @@ def test_packet_excerpts_present():
     assert "5f90b86:" in cleanup and "63f0d80" in cleanup
 
 
+def test_stored_qword_and_next_node_preserve_duplicate():
+    st = new_table()
+    first, _ = insert(st, 5)
+    second, _ = insert(st, 5 + st["bucket_count"])
+    st["nodes"][first]["key"] += 1 << 64
+    before = copy.deepcopy(st)
+    assert insert(st, 5) == (first, False)
+    assert st == before
+    st["nodes"][second]["key"] -= 1 << 64
+    assert insert(st, 5 + st["bucket_count"]) == (second, False)
+
+
+def test_stored_key_during_bucket_start_and_rehash():
+    st = new_table()
+    first, _ = insert(st, 3)
+    st["nodes"][first]["key"] -= 1 << 64
+    node, _ = insert(st, 4)
+    assert st["buckets"][3] == node
+    for key in range(5, 19):
+        insert(st, key)
+    assert st["bucket_count"] > 13
+    assert insert(st, 3) == (first, False)
+
+
+def test_linear_comparison_reads_low_qword():
+    st = new_table()
+    first, _ = insert(st, (1 << 64) - 1)
+    st["nodes"][first]["key"] = -1
+    st["element_count"] = 0
+    assert insert(st, -1) == (first, False)
+
+
 TESTS = [
+    test_stored_qword_and_next_node_preserve_duplicate,
+    test_stored_key_during_bucket_start_and_rehash,
+    test_linear_comparison_reads_low_qword,
     test_first_insert_grows_and_links_as_head,
     test_duplicate_returns_existing_node_and_changes_nothing,
     test_growth_at_fourteenth_element,
