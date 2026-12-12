@@ -17,11 +17,11 @@ the routine never touches. The copied record's second qword is
 modelled as the control target itself or None: copy_shared returns
 (dest_bytes, ops), where ops records ("copy", "base"|"alt") and, when
 a control target is present, ("add"|"lock_add", target, new_count).
-Out-of-domain model inputs are rejected with ValueError, as in the
-sibling byte/dword models: a record that is not exactly 16 bytes, a
-selector value that is not a byte, and a count that is not a dword
-cannot occur in the native routine and must not be silently
-normalised into a different copy, branch, or count.
+A record that is not exactly 16 bytes is rejected with ValueError.
+The selector value is the byte at selector + 0x68 and the count is
+the dword at the target's +0x08, both read at native width: bits
+above the byte/dword never participate. Bool/non-integer selector
+or count inputs are still refused.
 """
 
 RECORD_BYTES = 16
@@ -36,24 +36,22 @@ def _check_record(name, value):
     return bytes(value)
 
 
-def _check_byte(value):
-    if not isinstance(value, int) or isinstance(value, bool) \
-            or not 0 <= value <= 255:
+def _byte(value):
+    if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("byte_68 must be an integer byte 0..255")
-    return value
+    return value & 0xFF
 
 
-def _check_count(value):
-    if not isinstance(value, int) or isinstance(value, bool) \
-            or not 0 <= value <= UINT32_MAX:
+def _count(value):
+    if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("count must be an unsigned 32-bit integer")
-    return value
+    return value & UINT32_MAX
 
 
 def copy_shared(source, control, flag_nonzero):
     """Run the 0x5d50400 behaviour; return (dest_bytes, ops)."""
     selector = source["selector"]
-    if selector is not None and _check_byte(selector["byte_68"]) != 0:
+    if selector is not None and _byte(selector["byte_68"]) != 0:
         dest = _check_record("alt", source["alt"])
         kind = "alt"
     else:
@@ -61,7 +59,7 @@ def copy_shared(source, control, flag_nonzero):
         kind = "base"
     ops = [("copy", kind)]
     if control is not None:
-        control["count"] = (_check_count(control["count"]) + 1) % (1 << 32)
+        control["count"] = (_count(control["count"]) + 1) % (1 << 32)
         ops.append(("add" if flag_nonzero else "lock_add",
                     control, control["count"]))
     return dest, ops
@@ -70,6 +68,6 @@ def copy_shared(source, control, flag_nonzero):
 def make_source(base, alt, selector_byte_68=None):
     """Build a source; selector_byte_68 None means a null selector."""
     selector = None if selector_byte_68 is None else {
-        "byte_68": _check_byte(selector_byte_68)}
+        "byte_68": _byte(selector_byte_68)}
     return {"base": _check_record("base", base),
             "alt": _check_record("alt", alt), "selector": selector}
