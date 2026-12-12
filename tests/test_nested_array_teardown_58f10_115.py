@@ -62,3 +62,27 @@ def test_inner_free_always_last():
         {"elements": [{"string_alloc": True, "capacity": 0}],
          "begin_nonnull": True, "buffer_bytes": 8})
     assert ops[-1] == ("free_inner", 0x18)
+
+
+def _expect_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_null_begin_with_elements_is_rejected():
+    _expect_value_error(lambda: nested_array_teardown(
+        {"elements": [None], "begin_nonnull": False, "buffer_bytes": 0}))
+
+
+def test_negative_buffer_bytes_is_rejected():
+    _expect_value_error(lambda: nested_array_teardown(
+        {"elements": [], "begin_nonnull": True, "buffer_bytes": -8}))
+
+
+def test_negative_string_capacity_is_rejected():
+    _expect_value_error(lambda: nested_array_teardown(
+        {"elements": [{"string_alloc": True, "capacity": -2}],
+         "begin_nonnull": True, "buffer_bytes": 8}))
