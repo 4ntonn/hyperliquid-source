@@ -157,7 +157,9 @@ def apply_placements(merged, evidence):
                               ('rmp-visitor-peer', 52, 71391), ('rmp-visitor-runs', 19, 11192),
                               ('clone-growth', 5, 606), ('tokio-timer', 1, 8291),
                               ('sysroot-shared-bindings', 4, 24129),
-                              ('demangle-layout', 2, 6826), ('nested-drops', 45, 106252)):
+                              ('demangle-layout', 2, 6826), ('nested-drops', 45, 106252),
+                              ('rayon', 5, 31422), ('l1map-recursion-users', 1, 5973),
+                              ('l1map-queue-users', 19, 4917), ('l1map-queue-aliases', 8, 2031)):
         place_packet(merged, evidence, name, count, size)
 
 
@@ -243,6 +245,20 @@ def place_packet(merged, evidence, name, count, expected_bytes):
         packet = 'research/work-items/RE-001-node115-l1map-entries/'
         kind = 'Rust L1Map occupied entry'
         basis = 'Ordered panic records, disjoint calls and nearest matching drop helpers bind the references.'
+    if name in ('rayon', 'l1map-recursion-users', 'l1map-queue-users', 'l1map-queue-aliases'):
+        packet = f'research/work-items/RE-002-node115-{name}-link/'
+    if name == 'rayon':
+        kind = 'Rust Rayon worker and runtime helpers'
+        basis = 'Outside callers, TLS, named imports and ordered sections resolve the references.'
+    if name == 'l1map-recursion-users':
+        kind = 'Rust alloc BTreeMap helpers'
+        basis = 'Separate dispatch callers and recursive callee bodies constrain the references.'
+    if name == 'l1map-queue-users':
+        kind = 'Rust alloc VecDeque helpers'
+        basis = 'Separate dispatch callers, ordered GOT slots and wrap helpers constrain the references.'
+    if name == 'l1map-queue-aliases':
+        kind = 'Rust alloc VecDeque users'
+        basis = 'Separate dispatch roles and neighboring callers identify the wrap and growth references.'
     report, archive = packet + 'linked-comparison.json', packet + 'linked-code.bin'
     if name == 'nested-drops':
         packet = 'research/work-items/RE-002-node115-l1map-nested-drops/'
@@ -265,7 +281,7 @@ def place_packet(merged, evidence, name, count, expected_bytes):
         assert sha(code) == 'cb8d1ce5716fec6318023fb00e41096161f5d26bfdccdfc10e40355deac760bf'
     elif name == 'rmp-shared':
         assert sha(code) == '3dc15225daabd970e23c82b62c50d29e2364111df75e80115976d542e5b5b4e4'
-    elif name in ('tokio-runtime', 'tokio-worker', 'tokio-timer'):
+    elif name in ('tokio-runtime', 'tokio-worker', 'tokio-timer', 'rayon'):
         assert sha(code) == doc['code_sha256']
     else:
         assert sha(code) == doc['linked_sha256']
@@ -287,17 +303,19 @@ def place_packet(merged, evidence, name, count, expected_bytes):
         assert uid not in seen
         if name in ('location-order', 'rmp-encode', 'rmp-serializer', 'rmp-shared', 'tokio-runtime',
                     'l1map-entries', 'tokio-worker', 'rmp-visitor-peer', 'rmp-visitor-runs',
-                    'tokio-timer', 'sysroot-shared-bindings', 'demangle-layout') and not uid.startswith(W20_PREFIX):
+                    'tokio-timer', 'sysroot-shared-bindings', 'demangle-layout',
+                    'rayon', 'l1map-recursion-users') and not uid.startswith(W20_PREFIX):
             continue
         if name in ('rmp-encode', 'rmp-serializer', 'rmp-shared', 'rmp-visitor-peer', 'rmp-visitor-runs'):
             assert uid.startswith('node115-w20-rmp-serde-a-')
         elif name == 'l1map-entries':
             assert uid.startswith('node115-w20-fp-base-node-forks-foundation-')
-        elif name in ('mono', 'deque', 'location-order'):
+        elif name in ('mono', 'deque', 'location-order', 'l1map-recursion-users',
+                       'l1map-queue-users', 'l1map-queue-aliases'):
             assert uid.startswith('node115-w20-sysroot-mono-')
         elif name in ('enum', 'enum-pair', 'vec-cleanup', 'drop-loop', 'deque-cleanup',
                        'iterator-owner', 'clone-growth', 'tokio-runtime', 'tokio-worker',
-                       'tokio-timer', 'sysroot-shared-bindings', 'demangle-layout'):
+                       'tokio-timer', 'sysroot-shared-bindings', 'demangle-layout', 'rayon'):
             assert uid.startswith('node115-w20-unattributed-b-')
         else:
             assert uid.startswith(('node115-w20-unattributed-a-', 'node115-w20-unattributed-b-'))
@@ -319,7 +337,7 @@ def place_packet(merged, evidence, name, count, expected_bytes):
             assert rec['prior'] and w['start'] == int(rec['start'], 16)
             assert rec['wrong_bindings'] and all(c['differences'] for c in rec['wrong_bindings'])
             original = rec['source_sha256']
-        elif name in ('tokio-runtime', 'tokio-worker', 'tokio-timer'):
+        elif name in ('tokio-runtime', 'tokio-worker', 'tokio-timer', 'rayon'):
             assert w['dependency'] == rec['dependency'] == 'rust-core'
             assert rec['status'] == 'upgrade' and rec['prior_sha256'] == rec['unlinked_sha256']
             assert rec['builds'] and all(b['controls'] for b in rec['builds'])
@@ -345,6 +363,10 @@ def place_packet(merged, evidence, name, count, expected_bytes):
                              body_sha256=rec['sha256']), evidence=report, relocations=None,
                  source_kind=kind, boundary_basis='Complete source function and authenticated ELF FDE. ' + basis)
     assert len(seen) == count
+    if name == 'rayon':
+        assert sum(by_id[uid]['source']['length'] for uid in seen) == 1232
+    if name == 'l1map-recursion-users':
+        assert sum(by_id[uid]['source']['length'] for uid in seen) == 263
     if name == 'rmp-encode':
         assert sum(by_id[uid]['source']['length'] for uid in seen) == 19163
     if name == 'rmp-serializer':
