@@ -106,6 +106,13 @@ def chain_walk(dest, source, sentinel, setup1, setup2, virtual, events):
     events.append("setup1 called (0x60a1500)")
     temp = setup2("temp-slot", value)
     events.append("setup2 called (0x603d410)")
+
+    def dispose_temp():
+        if not temp.inline:
+            events.append("delete temp pointer size %d" % (temp.capacity + 1))
+        else:
+            events.append("temp inline: no free")
+
     node = source["head"]
     previous_slot = sentinel & MASK64
     for index in range(MAX_NODES):
@@ -115,12 +122,16 @@ def chain_walk(dest, source, sentinel, setup1, setup2, virtual, events):
             previous_slot = node.slot & MASK64
             node = node.next_node
             continue
-        virtual(dest, node, temp)
+        try:
+            virtual(dest, node, temp)
+        except BaseException:
+            # The landing pad at 0x5d51fdf disposes the temp string
+            # and resumes unwinding; the model must not leak it just
+            # because the virtual call threw instead of returning.
+            dispose_temp()
+            raise
         events.append("virtual called on node %s (vtable slot 0x118)"
                       % node.name)
         break
-    if not temp.inline:
-        events.append("delete temp pointer size %d" % (temp.capacity + 1))
-    else:
-        events.append("temp inline: no free")
+    dispose_temp()
     return "returned"
