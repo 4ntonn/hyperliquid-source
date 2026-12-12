@@ -174,6 +174,34 @@ def main():
                               TempString("t", 0, True)),
                   "null record raises")
 
+    # Throwing emit: the landing pad disposes the temp and
+    # unwinding resumes; the record reset does not run.
+    for temp, disposal in (
+            (TempString("heap-ptr", 41, False),
+             "delete temp pointer size 42"),
+            (TempString("temp+0x10", 15, True),
+             "temp inline: no free")):
+        record = make_record(1, "old-ptr")
+        events = []
+
+        def build_throw(slot, rec, temp=temp):
+            return temp
+
+        def emit_throw(level, field, fmt, file, ptr):
+            raise RuntimeError("emit failed")
+
+        try:
+            record_reset(make_obj(0), record, build_throw,
+                         emit_throw, events)
+            check("throwing emit propagates", False)
+        except RuntimeError:
+            check("throwing emit propagates", True)
+        check(events == ["read object flag 0x333", "build called",
+                         disposal],
+              "throwing emit disposes the temp: %s" % disposal)
+        check(record == {"byte_0x00": 1, "ptr_0x08": "old-ptr"},
+              "throwing emit leaves the record untouched")
+
     print("%d checks pass" % CHECKS[0])
 
 
