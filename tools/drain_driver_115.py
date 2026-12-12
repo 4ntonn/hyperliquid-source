@@ -24,11 +24,16 @@ binary would fault on a dangling pointer. The flag is the byte at
 outer + 0x01, so ``drive`` reads it at byte width: bits above bit 7
 are not in the object, a flag of 0x101 is the byte 1 (cleared after
 refresh) and a flag of 0x100 is the byte 0 (left as 0). A
-non-integer flag raises ValueError.
+non-integer flag raises ValueError. Bool is rejected for both the
+flag byte and the refcount: it is not a modelled byte/count, and
+reading ``True`` as 1 would take the flag-clear / refcount fast
+path on a value the object never held.
 """
 
 
 def _signed_count(value):
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise ValueError("refcount must be an integer")
     bits = value & 0xffffffff
     return bits - (1 << 32) if bits >= (1 << 31) else bits
 
@@ -64,7 +69,7 @@ def refresh(outer, aggregate):
 
 
 def _flag_byte(value):
-    if not isinstance(value, int):
+    if isinstance(value, bool) or not isinstance(value, int):
         raise ValueError("flag byte must be an integer")
     return value & 0xFF
 
