@@ -144,14 +144,22 @@ def test_huge_keys():
     assert _list_keys(st)[0] == (1 << 63)  # newest empty-bucket head
 
 
-def test_key_out_of_range_raises():
+def test_key_read_at_native_qword_width():
+    # The key is the holder's first qword: a wide key inserts its
+    # low qword, and the low qword then finds the same node.
     st = new_table(1.0)
-    for bad in (-1, 1 << 64):
-        try:
-            insert(st, bad)
-        except ValueError:
-            continue
-        raise AssertionError("expected ValueError for %r" % (bad,))
+    node, inserted = insert(st, (1 << 64) + 5)
+    assert inserted is True
+    assert _list_keys(st) == [5]
+    again, inserted = insert(st, 5)
+    assert (again, inserted) == (node, False)
+    node, inserted = insert(st, -1)
+    assert inserted is True
+    again, inserted = insert(st, (1 << 64) - 1)
+    assert (again, inserted) == (node, False)
+    node, inserted = insert(st, 1 << 64)
+    assert inserted is True
+    assert 0 in _list_keys(st)
 
 
 def test_packet_records_match_model():
@@ -183,7 +191,7 @@ TESTS = [
     test_zero_count_linear_scan,
     test_mlf_half_growth_shape,
     test_huge_keys,
-    test_key_out_of_range_raises,
+    test_key_read_at_native_qword_width,
     test_packet_records_match_model,
     test_packet_excerpts_present,
 ]

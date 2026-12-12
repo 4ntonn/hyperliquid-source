@@ -73,8 +73,9 @@ on a well-formed table that state (count 0 with nodes present) does
 not arise from these operations alone, but the model follows the
 binary anyway. The binary's defensive re-test of the found node
 pointer for null (0x5f90c34) is unreachable on a well-formed table
-and is not modelled. Keys outside the unsigned 64-bit range raise
-ValueError, mirroring that the binary field is exactly that wide.
+and is not modelled. The key is the first qword of the holder the
+consumer passes, read at native width: bits above bit 63 never
+participate, so a wide key inserts (or finds) its low qword.
 """
 
 MASK64 = (1 << 64) - 1
@@ -139,9 +140,7 @@ PRIMES = (
 )
 
 def _u64(value):
-    if not 0 <= value <= MASK64:
-        raise ValueError("field value %r is outside unsigned 64-bit range" % (value,))
-    return value
+    return value & MASK64
 
 
 def next_prime_above(n):
