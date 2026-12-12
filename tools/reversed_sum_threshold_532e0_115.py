@@ -83,12 +83,16 @@ def reverse_in_place(elements):
 
 
 def sum_second_fields(elements):
-    """Sum of the second qwords, wrapping mod 2**64."""
+    """Sum of the second qwords, wrapping mod 2**64.
+
+    Each second field is the qword at element +0x08, read at
+    native width: bits above bit 63 never participate, so a
+    raw 2**64 + 0x8000 contributes 0x8000 and a raw -1
+    contributes 2**64 - 1.
+    """
     total = 0
     for _first, second in elements:
-        if not 0 <= second <= MASK64:
-            raise ValueError("second field must be an unsigned 64-bit value")
-        total = (total + second) & MASK64
+        total = (total + (second & MASK64)) & MASK64
     return total
 
 
