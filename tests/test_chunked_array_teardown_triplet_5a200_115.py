@@ -61,3 +61,11 @@ def test_owner_sequence_order_and_sizes():
         ("free_chunk", 0x1F8), ("free_inner", 16),
         ("free_inner", 0),
     ]
+
+
+def test_negative_inner_count_is_rejected():
+    try:
+        chunked_array_teardown({"inner_count": -1, "slots": []}, 0x200)
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
