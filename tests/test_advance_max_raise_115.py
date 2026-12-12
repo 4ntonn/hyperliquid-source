@@ -123,24 +123,46 @@ def main():
     check("shared descending second no-op", obj[0xD8], 51)
     count += 1
 
-    # Out-of-domain values are not qwords: reject them instead of
-    # taking the wrong branch or storing a non-qword, and leave the
-    # field unchanged. The current field is validated too.
+    # Native width: the incoming value is the rsi qword and the
+    # current field is the qword at obj+0xd8/+0xe0, so wide or
+    # sign-represented inputs compare and store by their low qword.
+    obj = {0xD8: 5}
+    advance_past(obj, (1 << 64) + 9)
+    check("advance wide value", obj[0xD8], 10)
+    obj = {0xD8: 5}
+    advance_past(obj, 1 << 64)
+    check("advance value wraps to zero", obj[0xD8], 5)
+    obj = {0xD8: 1 << 64}
+    advance_past(obj, 5)
+    check("advance wide field reads as zero", obj[0xD8], 6)
+    obj = {0xD8: 0}
+    advance_past(obj, -1)
+    check("advance negative value is u64 max", obj[0xD8], 0)
+    obj = {0xE0: 5}
+    max_store(obj, (1 << 64) + 9)
+    check("max wide value", obj[0xE0], 9)
+    obj = {0xE0: 5}
+    max_store(obj, -1)
+    check("max negative value is u64 max", obj[0xE0], MASK64)
+    obj = {0xE0: (1 << 64) + 3}
+    max_store(obj, 5)
+    check("max wide field reads by low qword", obj[0xE0], 5)
+    count += 1
+
+    # Bool/non-integer values are still refused, leaving the field
+    # unchanged.
     for leaf, obj, bad in (
-            (advance_past, {0xD8: 5}, 1 << 64),
-            (advance_past, {0xD8: 0}, -1),
-            (advance_past, {0xD8: 1 << 64}, 5),
-            (max_store, {0xE0: 0}, 1 << 64),
-            (max_store, {0xE0: 0}, -1),
             (max_store, {0xE0: 0}, True),
-            (max_store, {0xE0: 0}, 1.5)):
+            (max_store, {0xE0: 0}, 1.5),
+            (advance_past, {0xD8: 0}, "9")):
         before = dict(obj)
         try:
             leaf(obj, bad)
-            raise AssertionError("non-u64 value did not raise: %r" % (bad,))
+            raise AssertionError("non-integer value did not raise: %r"
+                                 % (bad,))
         except ValueError:
             pass
-        check("non-u64 leaves field unchanged", obj, before)
+        check("non-integer leaves field unchanged", obj, before)
     count += 1
 
     # Packet checks: records bind the digest and both censuses.
