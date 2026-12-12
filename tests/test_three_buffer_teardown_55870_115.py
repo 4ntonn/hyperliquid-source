@@ -49,3 +49,22 @@ def test_size_is_end_minus_begin_not_capacity():
     assert teardown((1000, 1000 + 7), (None, 0), (None, 0), None) == [
         ("sized_delete", "A", 1000, 7),
     ]
+
+
+def test_invalid_buffers_rejected():
+    bad = [
+        ((200, 100), (None, 0), (None, 0), None),   # end below begin
+        ((True, 10), (None, 0), (None, 0), None),   # bool begin
+        ((100, True), (None, 0), (None, 0), None),  # bool end
+        ((100.5, 200), (None, 0), (None, 0), None),  # fractional
+        ((-8, 100), (None, 0), (None, 0), None),    # negative
+        ((100, 1 << 64), (None, 0), (None, 0), None),  # wider than qword
+        # A valid A must not mask an invalid later buffer.
+        ((100, 140), (300, 200), (None, 0), "r"),
+    ]
+    for args in bad:
+        try:
+            teardown(*args)
+        except ValueError:
+            continue
+        raise AssertionError("expected ValueError for %r" % (args,))
