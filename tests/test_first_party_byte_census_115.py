@@ -51,12 +51,83 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
         self.assertIn('node115-fp-held-identity-154cd10', {r['id'] for r in fp_rows})
         self.assertEqual(next(r for r in dep_rows if r['id'] == 'node115-held-identity-15d3ff0')['dependency'],
                          'rust-std')
-        self.assertEqual(len(dep_rows), 65388)
+        self.assertEqual(len(dep_rows), 65404)
         self.assertEqual(sum(c['windows'] for c in coverage['components'].values()), 4517)
         self.assertEqual(
             sum(c['bytes'] for c in coverage['components'].values()),
             sum(r['bytes'] for r in fp_rows),
         )
+
+    def test_map_recursive_insert_placements_and_search_exclusions(self):
+        from freeze_snapshot_115 import read_va
+
+        path = 'research/work-items/RE-002-node115-l1map-recursion'
+        packet = ROOT / path
+        report = json.loads((packet / 'comparison.json').read_bytes())
+        image = (ROOT / 'artifacts/node/115/hl-node').read_bytes()
+        self.assertEqual(report['target_sha256'], byte_progress.digest(image))
+        original = (packet / 'unlinked.bin').read_bytes()
+        placed = (packet / 'placed.bin').read_bytes()
+        finite = (packet / 'finite-code.bin').read_bytes()
+        self.assertEqual((len(original), len(placed), len(finite)), (66332, 66332, 37656))
+        registry = json.loads((ROOT / 'research/byte-windows.json').read_bytes())
+        rows = {r['start']: r for r in registry['windows'] if r['evidence'] == path + '/comparison.json'}
+        self.assertEqual(len(rows), 16)
+        callers = {q['target']: q['sites'] for q in report['callers']}
+        self.assertEqual((len(callers), sum(map(len, callers.values()))), (60, 67))
+        witnesses = {q['start'] for q in report['witnesses']}
+        self.assertEqual(len(witnesses), 38)
+        self.assertFalse(witnesses.intersection(rows))
+        self.assertEqual((len(report['rejected']), len(report['data'])), (7, 36))
+        self.assertEqual(set(callers) - witnesses - set(rows),
+                         {r['start'] for r in report['rejected']} - witnesses)
+        for start, sites in callers.items():
+            for site in sites:
+                call = read_va(image, site['call'], 5)
+                self.assertEqual(call[0], 0xe8)
+                self.assertEqual(site['call'] + 5 + struct.unpack_from('<i', call, 1)[0], start)
+        raw_count = controls = 0
+        for i, rec in enumerate(report['records']):
+            start, offset = rec['start'], rec['source_offset']
+            size = rec['end'] - start
+            row = rows[start]
+            self.assertEqual((row['dependency'], row['source']['path']), ('rust-alloc', path + '/placed.bin'))
+            self.assertIn(rec['parent'], {s['start'] for s in callers[start]})
+            raw = bytearray(original[offset:offset+size])
+            self.assertEqual(byte_progress.digest(raw), rec['compiler_sha256'])
+            native = read_va(image, start, size)
+            table = bytes.fromhex(rec['unwind']['lsda_bytes'])
+            self.assertEqual(read_va(image, int(rec['unwind']['lsda'], 16), len(table)), table)
+            for f in rec['fields']:
+                pos = f['offset']
+                self.assertEqual(raw[pos:pos+4], bytes(4))
+                struct.pack_into('<i', raw, pos, f['destination'] - 4 - start - pos)
+                self.assertEqual(raw[pos:pos+4], native[pos:pos+4])
+                controls += 1
+            self.assertEqual(placed[offset:offset+size], raw)
+            self.assertEqual(byte_progress.compare(raw, native, rec['relocations']), rec['placed'])
+            self.assertTrue(rec['placed']['relocation_qualified'])
+            if not rec['relocations']:
+                raw_count += 1
+                self.assertEqual(raw, native)
+                self.assertIsNone(row['relocations'])
+                self.assertLessEqual(len(rec['choices']), 1)
+                continue
+            # Exactly one unbound PLT32. Neither trial enters the registered body.
+            self.assertEqual(row['relocations']['pointer'], ['records', i, 'relocations'])
+            f, = rec['relocations']
+            pos = f['offset']
+            self.assertEqual((f['kind'], raw[pos:pos+4]), (4, bytes(4)))
+            self.assertEqual(len(set(rec['choices'])), 2)
+            self.assertNotEqual(raw, native)
+            self.assertIn(rec['selected'], rec['choices'])
+            for choice in rec['choices']:
+                trial = raw.copy()
+                struct.pack_into('<i', trial, pos, choice - 4 - start - pos)
+                self.assertEqual(trial == native, choice == rec['selected'])
+            begin = rec['finite_offset']
+            self.assertEqual(finite[begin:begin+size], native)
+        self.assertEqual((raw_count, controls), (7, 877))
 
     def test_map_entry_pairs_and_collection_helpers(self):
         from itertools import product

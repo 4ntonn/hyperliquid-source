@@ -44,7 +44,7 @@ reconstruction. Published artifacts and bitcode alone do not prove a source buil
 | --- | --- | ---: | ---: | ---: |
 | node115 | compiler-builtins | 2,905/2,905 (100.00%) | 17/17 (100.00%) | 17/17 (100.00%) |
 | node115 | native-libraries | 7,132,652/7,132,652 (100.00%) | 12,346/12,346 (100.00%) | 12,346/12,346 (100.00%) |
-| node115 | rust-alloc | 2,446,677/2,524,802 (96.91%) | 2,396/4,874 (49.16%) | 4,874/4,874 (100.00%) |
+| node115 | rust-alloc | 2,512,973/2,591,134 (96.98%) | 2,403/4,890 (49.14%) | 4,890/4,890 (100.00%) |
 | node115 | rust-core | 3,313,433/3,405,760 (97.29%) | 3,697/6,778 (54.54%) | 6,778/6,778 (100.00%) |
 | node115 | rust-std | 359,826/378,959 (94.95%) | 355/823 (43.13%) | 823/823 (100.00%) |
 | node115 | socket2 | 454/454 (100.00%) | 2/2 (100.00%) | 2/2 (100.00%) |
@@ -53,9 +53,9 @@ reconstruction. Published artifacts and bitcode alone do not prove a source buil
 
 ## Full target coverage
 
-Compared .text: 25,231,186/83,719,936 bytes (30.13761%). Raw-equal positions: 24,442,682/83,719,936 (29.19577%). Whole ELF reproduced: no.
+Compared .text: 25,297,518/83,719,936 bytes (30.21684%). Raw-equal positions: 24,508,978/83,719,936 (29.27496%). Whole ELF reproduced: no.
 
-Of 135,313 node #115 unwind-index entries, 69,892 start at the address of a compared window. This counts starting addresses regardless of the window's end. The [byte coverage record](../research/catalogue/byte-coverage.json) lists the 13 compared windows that start elsewhere; their 62,925 bytes are included in the .text comparison above. See the [node #115 unwind-gap provider comparison](../research/work-items/RE-001-fde-gap-classes/README.md#source-providers-for-the-gap-islands).
+Of 135,313 node #115 unwind-index entries, 69,908 start at the address of a compared window. This counts starting addresses regardless of the window's end. The [byte coverage record](../research/catalogue/byte-coverage.json) lists the 13 compared windows that start elsewhere; their 62,925 bytes are included in the .text comparison above. See the [node #115 unwind-gap provider comparison](../research/work-items/RE-001-fde-gap-classes/README.md#source-providers-for-the-gap-islands).
 
 | Whole ELF bytes | .text bytes | Other executable bytes | Allocated data/metadata bytes | Zero-fill bytes |
 | ---: | ---: | ---: | ---: | ---: |
@@ -61481,6 +61481,22 @@ Of 135,313 node #115 unwind-index entries, 69,892 start at the address of a comp
 | [OpenSSL connector and Rust library _ZN44_$LT$$RF$T$u20$as$u20$core..fmt..Display$GT$3fmt](../research/work-items/RE-002-node115-openssl-connector-link/linked-comparison.json) | `0x5bae100..0x5bae113` | Rust OpenSSL connector and shared helpers | 19/19 (100.00%) |
 | [OpenSSL connector and Rust library _ZN3std4sync4once4Once9call_once28_$u7b$$u7b$closure$u7d$$u7d$](../research/work-items/RE-002-node115-openssl-connector-link/linked-comparison.json) | `0x5baec70..0x5baec9b` | Rust OpenSSL connector and shared helpers | 43/43 (100.00%) |
 | [OpenSSL connector and Rust library _ZN4core3ops8function6FnOnce40call_once$u7b$$u7b$vtable.shim$u7d$$u7d$](../research/work-items/RE-002-node115-openssl-connector-link/linked-comparison.json) | `0x5baeca0..0x5baeccb` | Rust OpenSSL connector and shared helpers | 43/43 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1c6efb0..0x1c70008` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1c7da60..0x1c7eab8` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1c8f020..0x1c8ff46` | Rust 1.95.0 alloc recursive tree insertion | 3,878/3,878 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1c95ee0..0x1c96f38` | Rust 1.95.0 alloc recursive tree insertion | 4,184/4,184 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1c9db10..0x1c9eb68` | Rust 1.95.0 alloc recursive tree insertion | 4,184/4,184 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1ca0b30..0x1ca1b88` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x1ca3990..0x1ca49e8` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x34cd200..0x34ce258` | Rust 1.95.0 alloc recursive tree insertion | 4,184/4,184 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x34f4de0..0x34f5e38` | Rust 1.95.0 alloc recursive tree insertion | 4,184/4,184 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x34fc380..0x34fd3d8` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c405a0..0x4c415f8` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c46de0..0x4c47d06` | Rust 1.95.0 alloc recursive tree insertion | 3,878/3,878 (100.00%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c61b70..0x4c62bc8` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c62bd0..0x4c63c28` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c643d0..0x4c65428` | Rust 1.95.0 alloc recursive tree insertion | 4,180/4,184 (99.90%) |
+| [Rust BTreeMap insert_recursing reached through L1Map](../research/work-items/RE-002-node115-l1map-recursion/comparison.json) | `0x4c8a190..0x4c8b1e8` | Rust 1.95.0 alloc recursive tree insertion | 4,184/4,184 (100.00%) |
 | [rmp-serde (1.3.0) _ZN105_$LT$$RF$mut$u20$rmp_serde..decode..Deserializer$LT$R$C$C$GT$$u20$as$u20$serde_core..de..Deserializer$GT$16deserialize_enum17he66c4218dd34b8f1E](../research/work-items/RE-005-node115-wave20-rmp-serde-a-census/windows.json) | `0x149ec40..0x149edd4` | published-crate rebuild | 374/404 (92.57%) |
 | [rmp-serde (1.3.0) _ZN9rmp_serde6decode25Deserializer$LT$R$C$C$GT$9any_inner17h832a031a2f9d61d1E](../research/work-items/RE-005-node115-wave20-rmp-serde-a-census/windows.json) | `0x14b1920..0x14b1f23` | published-crate rebuild | 1,471/1,539 (95.58%) |
 | [rmp (0.8.14) _ZN3rmp6encode3str9write_str17hd6065b10f889bfd1E](../research/work-items/RE-002-node115-rmp-encode-link/linked-comparison.json) | `0x159f520..0x159f9c0` | Rust rmp 0.8.14 encoding | 1,184/1,184 (100.00%) |
