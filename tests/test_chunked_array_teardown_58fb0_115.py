@@ -49,3 +49,19 @@ def test_holder_itself_never_freed():
     ops = chunked_array_teardown({"inner_count": 1, "slots": ["a"]})
     assert all(op[0] in ("free_chunk", "free_inner") for op in ops)
     assert not any(op[0] == "free_holder" for op in ops)
+
+
+def test_negative_inner_count_is_rejected():
+    try:
+        chunked_array_teardown({"inner_count": -1, "slots": []})
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_fractional_inner_count_is_rejected():
+    try:
+        chunked_array_teardown({"inner_count": 1.5, "slots": []})
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
