@@ -103,22 +103,29 @@ def test_getter_open_returns_object():
     assert gated_object(state) is state["object"]
 
 
-def test_model_guards():
+def test_native_width_reads():
+    # Exchanged value is a dword: 2**32 + 9 swaps in 9, -1 is all-ones.
     state = make_state()
-    for bad in (-1, 1 << 32):
-        try:
-            guard_exchange(state, bad)
-        except ValueError:
-            pass
-        else:
-            raise AssertionError("no ValueError for value %r" % bad)
-    bad_flag = make_state(flag=256)
-    try:
-        gated_object(bad_flag)
-    except ValueError:
-        pass
-    else:
-        raise AssertionError("no ValueError for flag 256")
+    assert guard_exchange(state, (1 << 32) + 9) == 0xAAAA
+    assert state["object"]["field30"] == 9
+    assert guard_exchange(state, -1) == 9
+    assert state["object"]["field30"] == 0xFFFFFFFF
+    # field30 is a dword: a raw wider value returns its low dword.
+    state = make_state(field30=(1 << 32) + 0xAAAA)
+    assert guard_exchange(state, 9) == 0xAAAA
+    # Flag is a byte: 256 reads as 0 (closed), 257 as 1 (open).
+    assert gated_object(make_state(flag=256)) is None
+    assert gated_object(make_state(flag=257)) is not None
+    # Gate is a qword: 2**64 reads as 0 (closed), 2**64 + 1 is open.
+    state = make_state(gate=1 << 64)
+    assert guard_exchange(state, 9) == 0
+    assert state["object"]["field30"] == 0xAAAA
+    state = make_state(gate=(1 << 64) + 1)
+    assert guard_exchange(state, 9) == 0xAAAA
+    # Slot is 4 bytes: release exchanges its low dword.
+    state = make_state(field30=7)
+    assert release(state, make_slot((1 << 32) + 5)) == 7
+    assert state["object"]["field30"] == 5
 
 
 def test_records():
@@ -150,7 +157,7 @@ TESTS = [
     test_nested_lifo,
     test_sequential_exchanges,
     test_getter_open_returns_object,
-    test_model_guards,
+    test_native_width_reads,
     test_records,
 ]
 
