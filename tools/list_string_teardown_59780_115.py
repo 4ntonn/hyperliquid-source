@@ -26,12 +26,22 @@ count * 8 bytes when the begin is not holder+0x30.
 """
 
 NODE_SIZE = 0x38
+MASK64 = (1 << 64) - 1
+
+
+def _check_size(name, value):
+    if not isinstance(value, int) or isinstance(value, bool) \
+            or not 0 <= value <= MASK64:
+        raise ValueError("%s must be an unsigned 64-bit integer" % name)
 
 
 def dispose_string(field):
     """field is ("short",) or ("heap", capacity). Returns the op."""
     if field[0] == "short":
         return "skip_string"
+    if field[0] != "heap":
+        raise ValueError("unknown string field kind %r" % (field[0],))
+    _check_size("capacity", field[1])
     return ("free_string", field[1] + 1)
 
 
@@ -39,6 +49,13 @@ def list_string_teardown(holder):
     """holder: {"nodes": [string field per node, head to tail],
     "buffer": "heap" | "inline", "count": int}.
     Returns the ordered op list."""
+    # count is the qword at holder+0x08: reject negative, fractional
+    # or wider-than-qword values instead of emitting negative or
+    # fractional memset/free sizes the binary cannot produce, and
+    # reject an unknown buffer kind instead of treating it as heap.
+    _check_size("count", holder["count"])
+    if holder["buffer"] not in ("heap", "inline"):
+        raise ValueError("buffer must be \"heap\" or \"inline\"")
     ops = []
     for index, field in enumerate(holder["nodes"]):
         op = dispose_string(field)
@@ -47,7 +64,8 @@ def list_string_teardown(holder):
         else:
             ops.append((index, op))
         ops.append((index, "free_node", NODE_SIZE))
-    size = holder["count"] * 8
+    # count * 8 is computed in a 64-bit register, so it wraps.
+    size = (holder["count"] * 8) & MASK64
     ops.append(("memset_buffer", size))
     ops.append(("zero_slots", (0x10, 0x18)))
     if holder["buffer"] == "inline":
