@@ -49,9 +49,12 @@ class TestSum(unittest.TestCase):
         self.assertEqual(
             sum_second_fields([el(0, 1 << 63), el(0, 1 << 63)]), 0)
 
-    def test_out_of_range_rejected(self):
-        with self.assertRaises(ValueError):
-            sum_second_fields([el(0, 1 << 64)])
+    def test_second_field_read_at_qword_width(self):
+        # The second field is the qword at element +0x08: bits
+        # above bit 63 never participate.
+        self.assertEqual(sum_second_fields([el(0, (1 << 64) + 5)]), 5)
+        self.assertEqual(sum_second_fields([el(0, -1)]), (1 << 64) - 1)
+        self.assertTrue(evaluate_range([el(0, (1 << 64) + 0x8000)]))
 
 
 class TestThreshold(unittest.TestCase):
