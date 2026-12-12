@@ -75,6 +75,31 @@ def main():
     # silently model.
     expect_raises("missing field", flag_variant, {}, 0)
     count += 1
+    # Register values are exact integers: bool/float/negative and
+    # over-width field (dword), flag (qword rsi), leaf/ebx (dword)
+    # and virtual result (signed dword or its raw pattern) inputs
+    # the binary cannot produce are rejected, not masked/coerced.
+    for name, func, args in (
+            ("bool field", flag_variant, ({0x10: True}, 0)),
+            ("float field", flag_variant, ({0x10: 10.0}, 0)),
+            ("negative field", flag_variant, ({0x10: -1}, 0)),
+            ("over-dword field", flag_variant, ({0x10: 1 << 32}, 0)),
+            ("bool flag", flag_variant, ({0x10: 10}, True)),
+            ("float flag", flag_variant, ({0x10: 10}, 0.0)),
+            ("negative flag", flag_variant, ({0x10: 10}, -256)),
+            ("over-qword flag", flag_variant, ({0x10: 10}, 1 << 64)),
+            ("bool leaf", site_disposition, (True, 1, 1)),
+            ("over-dword ebx", site_disposition, (9, (1 << 32) + 9, 1)),
+            ("bool virtual", site_disposition, (9, 9, True)),
+            ("float virtual", site_disposition, (9, 9, 1.0)),
+            ("under-signed virtual", site_disposition,
+             (9, 9, -(1 << 31) - 1)),
+            ("over-dword virtual", site_disposition, (9, 9, 1 << 32))):
+        expect_raises(name, func, *args)
+        count += 1
+    # Widest valid register values still model exactly.
+    check("max flag low byte", flag_variant({0x10: 10}, (1 << 64) - 1), 8)
+    count += 1
     # Site disposition, end to end: leaf result through the
     # caller comparison and the virtual-call gate.
     check("site mismatch away",
