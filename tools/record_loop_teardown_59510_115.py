@@ -49,19 +49,37 @@ FIELDS = [
 ]
 
 
+MASK64 = (1 << 64) - 1
+
+
+def _check_size(name, value):
+    if not isinstance(value, int) or isinstance(value, bool) \
+            or not 0 <= value <= MASK64:
+        raise ValueError("%s must be an unsigned 64-bit integer" % name)
+
+
 def dispose_string(field):
     """field is ("short",) or ("heap", capacity). Returns the op."""
     if field[0] == "short":
         return "skip_string"
-    return ("free_string", field[1] + 1)
+    if field[0] != "heap":
+        raise ValueError("unknown field kind %r" % (field[0],))
+    _check_size("capacity", field[1])
+    return ("free_string", (field[1] + 1) & MASK64)
 
 
 def record_loop_teardown(holder):
     """holder: {"records": [[field per record, in FIELDS order], ...],
     "buffer_size": int | None (None = null begin, plain return)}.
     Returns the ordered op list."""
+    if holder["buffer_size"] is not None:
+        _check_size("buffer_size", holder["buffer_size"])
+    elif holder["records"]:
+        raise ValueError("null buffer with a non-empty range")
     ops = []
     for index, record in enumerate(holder["records"]):
+        if len(record) != len(FIELDS):
+            raise ValueError("each record holds exactly eleven fields")
         for field_index, field in enumerate(record):
             op = dispose_string(field)
             if isinstance(op, tuple):
