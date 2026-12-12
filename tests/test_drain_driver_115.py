@@ -180,6 +180,36 @@ def test_reload_after_aggregate_and_refresh():
         assert outer["flag"] == expected
 
 
+def test_bool_flag_and_refcount_rejected_before_any_call():
+    for flag in (True, False):
+        outer = make_outer(flag=flag, refcount=1, items=[])
+        calls = []
+        try:
+            drive(outer, "coll", "pred",
+                  lambda o: calls.append("prepare"),
+                  lambda inner, coll, arg: calls.append("drain"),
+                  lambda o: calls.append("refresh"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError for a bool flag")
+        assert calls == [] and outer["flag"] is flag
+    for refcount in (True, False, 1.0):
+        outer = make_outer(flag=0, refcount=refcount, items=[])
+        old = outer["inner"]
+        calls = []
+        try:
+            prepare(outer,
+                    lambda o, i: calls.append("move") or {},
+                    lambda n: calls.append("init"))
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("expected ValueError for a bad refcount")
+        assert calls == [] and outer["inner"] is old
+        assert old["refcount"] is refcount or old["refcount"] == refcount
+
+
 def test_packet_records_are_semantic_only():
     records = json.loads((PACKET / "records.json").read_text())
     assert records["task_id"] == "RE-001"
