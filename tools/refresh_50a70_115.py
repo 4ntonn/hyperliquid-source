@@ -68,12 +68,14 @@ addend is the routine address, i.e. vtable slots.
 
 NOT modelled: what the source, the destination, or any field
 denotes; what the opaque callees (0x606ca40, 0x5fcbf90,
-0x5fcbda0, 0x5fc9520, the vtable slots) compute; the
-exception path (three landing-pad entries inside the FDE
-range jump to the separate-FDE cleanup fragment at
-0x5d50a06, which tears down the temps, releases the +0x700
-callee and resumes unwinding); or behaviour on dangling
-pointers. A null destination or source raises in the model:
+0x5fcbda0, 0x5fc9520, the vtable slots) compute; or
+behaviour on dangling pointers. The exception path is modelled for the slow
+path: three landing-pad entries inside the FDE range jump
+to the separate-FDE cleanup fragment at 0x5d50a06, which
+tears down the temps, releases the +0x700 callee and
+resumes unwinding, so a throwing build, refresh, disposal
+or merge tears down both temps, exits and propagates. A
+null destination or source raises in the model:
 the binary would fault on the same reads.
 """
 
@@ -172,21 +174,31 @@ def refresh(dest, source, hooks):
     else:
         temp1 = init_temp()
         temp2 = init_temp()
-        hooks.build(source.field_d40, temp1, source.lock)
-        if source.flag & MASK8 != 0:
-            hooks.build(source.field_f50, temp2, source.lock)
-        if source.counter & MASK32 == 0:
-            new_ptr = hooks.refresh(source.field_1100)
-            old = source.ptr_field
-            source.ptr_field = new_ptr
-            dispose_pointer(old, hooks)
-            dispose_pointer(None, hooks)
-        source.counter = (source.counter + 1) & MASK32
-        if source.flag & MASK8 != 0:
-            hooks.merge(source.field_f50, temp2)
-        hooks.merge(source.field_d40, temp1)
-        hooks.teardown(temp2)
-        hooks.teardown(temp1)
+        torn_down = []
+        try:
+            hooks.build(source.field_d40, temp1, source.lock)
+            if source.flag & MASK8 != 0:
+                hooks.build(source.field_f50, temp2, source.lock)
+            if source.counter & MASK32 == 0:
+                new_ptr = hooks.refresh(source.field_1100)
+                old = source.ptr_field
+                source.ptr_field = new_ptr
+                dispose_pointer(old, hooks)
+                dispose_pointer(None, hooks)
+            source.counter = (source.counter + 1) & MASK32
+            if source.flag & MASK8 != 0:
+                hooks.merge(source.field_f50, temp2)
+            hooks.merge(source.field_d40, temp1)
+            torn_down.append(temp2)
+            hooks.teardown(temp2)
+            torn_down.append(temp1)
+            hooks.teardown(temp1)
+        except Exception:
+            for temp in (temp2, temp1):
+                if temp not in torn_down:
+                    hooks.teardown(temp)
+            hooks.exit(source.lock)
+            raise
     hooks.exit(source.lock)
     hooks.virtual300(dest, source, 0)
     if dest.byte0 & MASK8 != 0:
