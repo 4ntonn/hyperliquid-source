@@ -54,3 +54,12 @@ def test_holder_itself_never_freed():
         {"buffer_begin": 0x1000, "buffer_cap_end": 0x1040})
     assert all(op[0] in ("free_buffer", "free_inner") for op in ops)
     assert not any(op[0] == "free_holder" for op in ops)
+
+
+def test_invalid_buffer_ranges_rejected():
+    import pytest
+    for begin, cap in ((0x1100, 0x1000), (True, 0x10), (0x1000, True),
+                       (4096.5, 0x1100), (-1, 0x10), (0, 1 << 64)):
+        with pytest.raises(ValueError):
+            buffer_inner_teardown(
+                {"buffer_begin": begin, "buffer_cap_end": cap})

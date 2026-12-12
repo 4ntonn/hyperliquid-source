@@ -29,7 +29,16 @@ def buffer_inner_teardown(holder):
         return []
     ops = []
     if holder["buffer_begin"] is not None:
-        ops.append(("free_buffer",
-                    holder["buffer_cap_end"] - holder["buffer_begin"]))
+        begin = holder["buffer_begin"]
+        cap_end = holder["buffer_cap_end"]
+        for name, value in (("buffer_begin", begin),
+                            ("buffer_cap_end", cap_end)):
+            if isinstance(value, bool) or not isinstance(value, int) \
+                    or not 0 <= value < 1 << 64:
+                raise ValueError(
+                    f"{name} must be an unsigned 64-bit integer")
+        if cap_end < begin:
+            raise ValueError("buffer_cap_end below buffer_begin")
+        ops.append(("free_buffer", cap_end - begin))
     ops.append(("free_inner", INNER_SIZE))
     return ops
