@@ -12,9 +12,11 @@ from X into the slot, builds a 0x30-byte record with 0x61bc290
 (G, X[0..31], [Y], zeroing [Y]), installs it at slot +0x60, sets the
 present byte at slot +0x68, and calls the notifier 0x61bca30
 (call-shape only: the model records the call but does not claim what
-the notifier writes into out). The cleanup routine 0x61bcda6 frees
-the fresh record (when allocated) and releases the lock before
-resuming unwinding.
+the notifier writes into out). On an exception after the
+lock is acquired, the cleanup routine 0x61bcda6 frees the
+fresh record (when allocated) and releases the lock before
+resuming unwinding; the model runs that cleanup and
+propagates the exception.
 """
 
 RECORD_SIZE = 0x30
@@ -98,17 +100,25 @@ def cache_ensure(out, slot, g, x, y, notifier, events):
         out.write_qword(0x08, 0)
         events.append(("release",))
         return out
-    if len(x) < KEY_SIZE:
-        raise ValueError("X shorter than the 25-byte key")
-    slot.key[0:16] = x[0:16]
-    slot.key[9:25] = x[9:25]
-    events.append(("alloc", RECORD_SIZE))
-    record = build_record(g, x, y, events)
-    slot.record = record
-    slot.present = 1
-    events.append(("notifier", record))
-    if notifier is not None:
-        notifier(out, record)
+    record = None
+    allocated = False
+    try:
+        if len(x) < KEY_SIZE:
+            raise ValueError("X shorter than the 25-byte key")
+        slot.key[0:16] = x[0:16]
+        slot.key[9:25] = x[9:25]
+        events.append(("alloc", RECORD_SIZE))
+        allocated = True
+        record = build_record(g, x, y, events)
+        slot.record = record
+        slot.present = 1
+        events.append(("notifier", record))
+        if notifier is not None:
+            notifier(out, record)
+    except Exception:
+        cleanup(record if record is not None
+                else allocated or None, events)
+        raise
     events.append(("release",))
     return out
 
