@@ -104,21 +104,31 @@ def test_record_must_be_exactly_16_bytes():
         {"base": b"abc", "alt": ALT, "selector": None}, None, True))
 
 
-def test_selector_byte_must_be_a_byte():
-    # byte_68 is the byte at selector + 0x68: 0x100 cannot occur, and its
-    # low byte is 0, so it must not select the alt record.
-    _assert_value_error(lambda: make_source(BASE, ALT, 0x100))
-    _assert_value_error(lambda: make_source(BASE, ALT, -1))
+def test_selector_byte_read_at_native_width():
+    # byte_68 is the byte at selector + 0x68, read at byte width:
+    # 0x100 reads as 0 (base record), -1 as 0xff (alt record).
+    dest, ops = copy_shared(make_source(BASE, ALT, 0x100), None, True)
+    assert dest == BASE
+    assert ops == [("copy", "base")]
+    dest, ops = copy_shared(make_source(BASE, ALT, -1), None, True)
+    assert dest == ALT
+    assert ops == [("copy", "alt")]
+    dest, _ = copy_shared(
+        {"base": BASE, "alt": ALT, "selector": {"byte_68": 0x101}},
+        None, True)
+    assert dest == ALT
     _assert_value_error(lambda: make_source(BASE, ALT, True))
-    _assert_value_error(lambda: copy_shared(
-        {"base": BASE, "alt": ALT, "selector": {"byte_68": 0x100}},
-        None, True))
 
 
-def test_count_must_be_a_dword():
-    # The +0x08 slot is a dword: negative, fractional, boolean or
-    # out-of-range counts must not be silently normalised by the add.
-    for bad in (-1, 1.5, True, 1 << 32):
+def test_count_read_at_native_dword_width():
+    # The +0x08 slot is a dword, read at dword width.
+    for wide, expected in ((-1, 0), (1 << 32, 1), ((1 << 32) + 41, 42)):
+        control = {"count": wide}
+        _, ops = copy_shared(make_source(BASE, ALT, None), control, True)
+        assert ops[1] == ("add", control, expected)
+        assert control["count"] == expected
+    # Fractional/boolean counts are still refused.
+    for bad in (1.5, True):
         control = {"count": bad}
         _assert_value_error(lambda c=control: copy_shared(
             make_source(BASE, ALT, None), c, True))
