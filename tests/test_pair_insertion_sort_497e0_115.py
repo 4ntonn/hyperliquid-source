@@ -74,9 +74,13 @@ class PairInsertionSortTest(unittest.TestCase):
         insertion_sort(pairs)
         self.assertEqual(pairs, [(3, 30), (1, 10), (2, 20)])
 
-    def test_qword_guard(self):
-        with self.assertRaises(ValueError):
-            insertion_sort([(1 << 64, 0)])
+    def test_qword_native_width(self):
+        # Each element is a pair of raw qwords: wide or
+        # sign-represented values sort by their low qword.
+        self.assertEqual(
+            insertion_sort([((1 << 64) + 1, 0), (1, 5), (0, -1)]),
+            [(0, (1 << 64) - 1), (1, 0), (1, 5)])
+        self.assertEqual(insertion_sort([(1 << 64, 0)]), [(0, 0)])
     def test_non_integer_qword_guard(self):
         for pair in [(1.5, 0), (1.0, 2), (True, 0), (0, False)]:
             with self.assertRaises(ValueError):
