@@ -81,3 +81,48 @@ def test_wrong_field_count_raises():
     except ValueError:
         return
     raise AssertionError("expected ValueError for a 3-field record")
+
+
+def _expect_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_negative_buffer_size_is_rejected():
+    _expect_value_error(lambda: record_teardown(_holder([], -0x130)))
+
+
+def test_negative_heap_capacity_is_rejected():
+    _expect_value_error(lambda: record_teardown(
+        _holder([[SHORT, SHORT, SHORT, _heap(-2)]], 0x130)))
+
+
+def test_unknown_field_kind_is_rejected():
+    _expect_value_error(lambda: record_teardown(
+        _holder([[SHORT, SHORT, SHORT, ("shrot", 3)]], 0x130)))
+
+
+def test_each_field_uses_low_qword_of_capacity_plus_one():
+    ops = record_teardown(_holder([[_heap((1 << 64) - 1)] * 4], 0x130))
+    assert ops == [(0, i, "free_field", 0) for i in range(4)] + [("free_buffer", 0x130)]
+
+
+def test_begin_reloaded_only_after_traversal():
+    class Range(dict):
+        def __getitem__(self, key):
+            if key == "buffer":
+                return next(values)
+            return super().__getitem__(key)
+
+    values = iter([0])
+    assert record_teardown(Range(elements=[])) == [("free_buffer", 0)]
+    for last in (SHORT, _heap(3)):
+        values = iter([0x130, None])
+        ops = record_teardown(Range(elements=[[SHORT] * 3 + [last]]))
+        assert len(ops) == 5 and ops[-1] == "return_null_buffer"
+        values = iter([0x130, 0x260])
+        ops = record_teardown(Range(elements=[[SHORT] * 3 + [last]]))
+        assert ops[-1] == ("free_buffer", 0x260)

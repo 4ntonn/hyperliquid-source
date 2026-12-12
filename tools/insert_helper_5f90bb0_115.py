@@ -140,6 +140,8 @@ PRIMES = (
 )
 
 def _u64(value):
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise ValueError("key must be an integer")
     return value & MASK64
 
 
@@ -227,7 +229,7 @@ def _rehash(state, new_count, saved_state):
     prev_bkt = 0
     while node is not None:
         nxt = state["nodes"][node]["next"]
-        bkt = state["nodes"][node]["key"] % new_count
+        bkt = _u64(state["nodes"][node]["key"]) % new_count
         slot = new_buckets[bkt]
         if slot is not None:
             state["nodes"][node]["next"] = _slot_next(state, slot)
@@ -260,18 +262,18 @@ def insert(state, key):
         if slot is not None:
             node = _slot_next(state, slot)
             while True:
-                if nodes[node]["key"] == key:
+                if _u64(nodes[node]["key"]) == key:
                     return (node, False)
                 nxt = nodes[node]["next"]
                 if nxt is None:
                     break
-                if nodes[nxt]["key"] % state["bucket_count"] != bkt:
+                if _u64(nodes[nxt]["key"]) % state["bucket_count"] != bkt:
                     break
                 node = nxt
     else:
         node = state["head"]
         while node is not None:
-            if nodes[node]["key"] == key:
+            if _u64(nodes[node]["key"]) == key:
                 return (node, False)
             node = nodes[node]["next"]
         bkt = key % state["bucket_count"]
@@ -293,7 +295,7 @@ def insert(state, key):
         state["head"] = new_node
         nodes[new_node]["next"] = old_head
         if old_head is not None:
-            old_bkt = nodes[old_head]["key"] % state["bucket_count"]
+            old_bkt = _u64(nodes[old_head]["key"]) % state["bucket_count"]
             state["buckets"][old_bkt] = new_node
         state["buckets"][bkt] = BB
     state["element_count"] += 1

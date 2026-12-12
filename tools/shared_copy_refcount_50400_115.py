@@ -48,8 +48,7 @@ def _count(value):
     return value & UINT32_MAX
 
 
-def copy_shared(source, control, flag_nonzero):
-    """Run the 0x5d50400 behaviour; return (dest_bytes, ops)."""
+def _copy(source):
     selector = source["selector"]
     if selector is not None and _byte(selector["byte_68"]) != 0:
         dest = _check_record("alt", source["alt"])
@@ -57,11 +56,36 @@ def copy_shared(source, control, flag_nonzero):
     else:
         dest = _check_record("base", source["base"])
         kind = "base"
-    ops = [("copy", kind)]
+    return dest, [("copy", kind)]
+
+
+def _increment(ops, control, flag_nonzero):
+    count = (_count(control["count"]) + 1) & UINT32_MAX
+    control["count"] = count
+    ops.append(("add" if flag_nonzero else "lock_add", control, count))
+
+
+def copy_shared(source, control, flag_nonzero):
+    """Trace the copy with an already resolved control and flag condition."""
+    dest, ops = _copy(source)
     if control is not None:
-        control["count"] = (_count(control["count"]) + 1) % (1 << 32)
-        ops.append(("add" if flag_nonzero else "lock_add",
-                    control, control["count"]))
+        _increment(ops, control, flag_nonzero)
+    return dest, ops
+
+
+def copy_shared_by_address(source, controls, flag_byte):
+    """Resolve the copied pointer using an address-to-control mapping.
+
+    The supplied flag byte represents the load through 0x64ed290.
+    An unmapped nonzero pointer stops the model with KeyError.
+    """
+    dest, ops = _copy(source)
+    # 0x5d5041d and 0x5d50458 both read back the destination's +8.
+    address = int.from_bytes(dest[8:], "little")
+    if address:
+        if not isinstance(flag_byte, int) or isinstance(flag_byte, bool):
+            raise ValueError("flag must be an integer")
+        _increment(ops, controls[address], (flag_byte & 0xff) != 0)
     return dest, ops
 
 
