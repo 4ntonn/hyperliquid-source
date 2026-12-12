@@ -131,3 +131,33 @@ def test_null_inputs_raise():
         pass
     else:
         raise AssertionError("null out must raise")
+
+
+def test_throwing_notifier_frees_record_and_releases():
+    holder = _fresh_holder()
+    events = []
+
+    def bad_notifier(out, record):
+        raise RuntimeError("notifier failed")
+
+    try:
+        adapter(Out("o"), holder, _x(), [5], bad_notifier, events)
+    except RuntimeError:
+        pass
+    else:
+        raise AssertionError("notifier exception must propagate")
+    assert [e[0] for e in events] == [
+        "acquire", "alloc", "build_record", "notifier",
+        "free_record", "release", "resume"]
+
+
+def test_short_key_releases_without_freeing():
+    events = []
+    try:
+        cache_ensure(Out("o"), CacheSlot(), 7, b"x" * 10, [5],
+                     None, events)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("short key must raise")
+    assert events == [("acquire",), ("release",), ("resume",)]
