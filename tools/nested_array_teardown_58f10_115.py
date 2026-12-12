@@ -14,7 +14,7 @@ Nested array teardown that frees its own inner holder:
    where capacity lives at element+0x10, through the _ZdlPvm PLT
    at 0x63f0d80. The element struct itself is then freed with a
    sized delete of exactly 0x20 through the same PLT.
-3. Buffer phase: begin is reloaded from inner+0x00. When it is
+3. Buffer phase: a nonempty walk reloads begin. When it is
    non-null the array buffer is freed with a sized delete of
    (capacity end - begin) bytes, capacity end read from
    inner+0x10. A null begin skips this free.
@@ -38,6 +38,13 @@ def _check_size(name, value):
         raise ValueError("%s must be an unsigned 64-bit integer" % name)
 
 
+def _begin_nonnull(holder):
+    value = holder["begin_nonnull"]
+    if not isinstance(value, bool):
+        raise ValueError("begin_nonnull must be a bool")
+    return value
+
+
 def nested_array_teardown(holder):
     """holder: None, or {"elements": [...], "begin_nonnull": bool,
     "buffer_bytes": int}. Each element is None or
@@ -46,26 +53,27 @@ def nested_array_teardown(holder):
     Returns the ordered op list."""
     if holder is None:
         return []
-    # A null begin means the [begin, end) walk visits no elements;
-    # elements under a null begin are an inconsistent holder, as
-    # the three-array model already rejects. Negative or fractional
-    # buffer/capacity sizes cannot come from the qwords read.
-    if not isinstance(holder["begin_nonnull"], bool):
-        raise ValueError("begin_nonnull must be a bool")
-    if not holder["begin_nonnull"] and holder["elements"]:
-        raise ValueError("null begin with elements")
-    _check_size("buffer_bytes", holder["buffer_bytes"])
-    for element in holder["elements"]:
-        if element is not None and element["string_alloc"]:
-            _check_size("capacity", element["capacity"])
+    elements = holder["elements"]
+    begin = _begin_nonnull(holder)
     ops = []
-    for element in holder["elements"]:
+    walked = False
+    for element in elements:
+        if not begin:
+            raise ValueError("null begin with elements")
+        walked = True
         if element is None:
             continue
         if element["string_alloc"]:
-            ops.append(("free_string", element["capacity"] + 1))
+            capacity = element["capacity"]
+            _check_size("capacity", capacity)
+            ops.append(("free_string", (capacity + 1) & MASK64))
         ops.append(("free_element", ELEMENT_SIZE))
-    if holder["begin_nonnull"]:
-        ops.append(("free_buffer", holder["buffer_bytes"]))
+    # The empty branch at 0x5d58f31 bypasses the reload at 0x5d58f70.
+    if walked:
+        begin = _begin_nonnull(holder)
+    if begin:
+        size = holder["buffer_bytes"]
+        _check_size("buffer_bytes", size)
+        ops.append(("free_buffer", size))
     ops.append(("free_inner", INNER_SIZE))
     return ops

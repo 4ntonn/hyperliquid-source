@@ -110,3 +110,28 @@ def test_negative_heap_capacity_is_rejected():
 def test_unknown_string_field_kind_is_rejected():
     _expect_value_error(
         lambda: list_string_teardown(_holder([("shrot", 3)], "heap", 1)))
+
+
+def test_capacity_plus_one_wraps_in_rsi():
+    assert list_string_teardown(_holder([_heap((1 << 64) - 1)], "inline", 1))[0] == (
+        0, "free_string", 0)
+
+
+def test_count_and_pointer_reload_after_clear():
+    reads = []
+    values = iter([3, (1 << 61) + 5])
+    buffers = iter(["inline", "heap"])
+
+    class Holder(dict):
+        def __getitem__(self, field):
+            reads.append(field)
+            if field == "count":
+                return next(values)
+            if field == "buffer":
+                return next(buffers)
+            return super().__getitem__(field)
+
+    ops = list_string_teardown(Holder(nodes=[SHORT]))
+    assert reads == ["nodes", "count", "buffer", "buffer", "count"]
+    assert ops[-3:] == [("memset_buffer", 24), ("zero_slots", (0x10, 0x18)),
+                        ("free_buffer", 40)]

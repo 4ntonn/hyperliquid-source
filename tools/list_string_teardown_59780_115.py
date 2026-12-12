@@ -41,21 +41,28 @@ def dispose_string(field):
         return "skip_string"
     if field[0] != "heap":
         raise ValueError("unknown string field kind %r" % (field[0],))
-    _check_size("capacity", field[1])
-    return ("free_string", field[1] + 1)
+    capacity = field[1]
+    _check_size("capacity", capacity)
+    return ("free_string", (capacity + 1) & MASK64)
+
+
+def _buffer_kind(holder):
+    kind = holder["buffer"]
+    if kind not in ("heap", "inline"):
+        raise ValueError("unknown buffer kind")
+    return kind
+
+
+def _byte_count(holder):
+    count = holder["count"]
+    _check_size("count", count)
+    return (count * 8) & MASK64
 
 
 def list_string_teardown(holder):
     """holder: {"nodes": [string field per node, head to tail],
     "buffer": "heap" | "inline", "count": int}.
     Returns the ordered op list."""
-    # count is the qword at holder+0x08: reject negative, fractional
-    # or wider-than-qword values instead of emitting negative or
-    # fractional memset/free sizes the binary cannot produce, and
-    # reject an unknown buffer kind instead of treating it as heap.
-    _check_size("count", holder["count"])
-    if holder["buffer"] not in ("heap", "inline"):
-        raise ValueError("buffer must be \"heap\" or \"inline\"")
     ops = []
     for index, field in enumerate(holder["nodes"]):
         op = dispose_string(field)
@@ -64,12 +71,15 @@ def list_string_teardown(holder):
         else:
             ops.append((index, op))
         ops.append((index, "free_node", NODE_SIZE))
-    # count * 8 is computed in a 64-bit register, so it wraps.
-    size = (holder["count"] * 8) & MASK64
+    size = _byte_count(holder)
+    _buffer_kind(holder)
     ops.append(("memset_buffer", size))
+    # 0x5d597ee and 0x5d597f3 reload both fields, even on an inline exit.
+    begin = _buffer_kind(holder)
+    release_size = _byte_count(holder)
     ops.append(("zero_slots", (0x10, 0x18)))
-    if holder["buffer"] == "inline":
+    if begin == "inline":
         ops.append("return_inline_buffer")
     else:
-        ops.append(("free_buffer", size))
+        ops.append(("free_buffer", release_size))
     return ops
