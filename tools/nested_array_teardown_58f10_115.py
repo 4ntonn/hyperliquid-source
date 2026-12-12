@@ -29,6 +29,13 @@ at 0x20-byte structs, and the capacity end is at or past begin.
 
 ELEMENT_SIZE = 0x20
 INNER_SIZE = 0x18
+MASK64 = (1 << 64) - 1
+
+
+def _check_size(name, value):
+    if not isinstance(value, int) or isinstance(value, bool) \
+            or not 0 <= value <= MASK64:
+        raise ValueError("%s must be an unsigned 64-bit integer" % name)
 
 
 def nested_array_teardown(holder):
@@ -39,6 +46,18 @@ def nested_array_teardown(holder):
     Returns the ordered op list."""
     if holder is None:
         return []
+    # A null begin means the [begin, end) walk visits no elements;
+    # elements under a null begin are an inconsistent holder, as
+    # the three-array model already rejects. Negative or fractional
+    # buffer/capacity sizes cannot come from the qwords read.
+    if not isinstance(holder["begin_nonnull"], bool):
+        raise ValueError("begin_nonnull must be a bool")
+    if not holder["begin_nonnull"] and holder["elements"]:
+        raise ValueError("null begin with elements")
+    _check_size("buffer_bytes", holder["buffer_bytes"])
+    for element in holder["elements"]:
+        if element is not None and element["string_alloc"]:
+            _check_size("capacity", element["capacity"])
     ops = []
     for element in holder["elements"]:
         if element is None:
