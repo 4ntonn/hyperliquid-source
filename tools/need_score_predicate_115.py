@@ -88,19 +88,30 @@ def predicate(obj):
     """The whole 0x5dbd6d0 predicate; returns 1 or 0."""
     try:
         needs = obj["needs"]
-        scores = obj["scores"]
     except KeyError as exc:
         raise ValueError("missing object field: %s" % exc.args[0])
     if len(needs) != 5:
         raise ValueError("needs must hold exactly five ranges")
     for first, second, base in needs:
         if need_sum(first, second, base) != 0:
+            # The native predicate returns here without ever reading
+            # the score array at obj+0xf38 (or the gate fields), so a
+            # model object without "scores" must still answer 1.
             return 1
     index = 0
     while True:
-        bound = level_gate(obj)
+        try:
+            bound = level_gate(obj)
+        except KeyError as exc:
+            raise ValueError("missing object field: %s" % exc.args[0])
         if bound < _s32(index & MASK32):
             return 0
+        # The signed branch at 0x5dbd794 returns to the base load
+        # at 0x5dbd770 for every admitted index.
+        try:
+            scores = obj["scores"]
+        except KeyError as exc:
+            raise ValueError("missing object field: %s" % exc.args[0])
         if index >= len(scores):
             raise ValueError("score scan ran past the scores list")
         score = scores[index]
