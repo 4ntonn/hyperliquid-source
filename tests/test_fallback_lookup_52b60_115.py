@@ -80,15 +80,25 @@ def main():
         "query", 1, callee_miss)
     check("index 1 selects second entry", result == "second")
 
-    # 6. Input guards: null object raises before any call, and a
-    # null array pointer on the miss path raises too.
+    # 6. Input guards: the object is read only on the miss
+    # paths, so a null object with a callee hit returns the
+    # callee result; a null object on a callee miss raises
+    # after the callee call, and a null array pointer on the
+    # miss path raises too.
+    calls.clear()
+    result = fallback_lookup(None, "query", 2, callee_hit)
+    check("null object callee hit returns callee result",
+          result == "callee-result")
+    check("null object callee hit still calls callee",
+          calls == [("callee", "query", 2)])
     calls.clear()
     try:
         fallback_lookup(None, "query", 0, callee_miss)
         check("null object raises", False)
     except ValueError:
         check("null object raises", True)
-    check("null object makes no calls", calls == [])
+    check("null object miss calls callee first",
+          calls == [("callee", "query", 0)])
     try:
         fallback_lookup({"array_0xd10": None, "default_0xd08": "d"},
                         "query", 0, callee_miss)
