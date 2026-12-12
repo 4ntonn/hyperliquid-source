@@ -51,7 +51,7 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
         self.assertIn('node115-fp-held-identity-154cd10', {r['id'] for r in fp_rows})
         self.assertEqual(next(r for r in dep_rows if r['id'] == 'node115-held-identity-15d3ff0')['dependency'],
                          'rust-std')
-        self.assertEqual(len(dep_rows), 65415)
+        self.assertEqual(len(dep_rows), 65430)
         self.assertEqual(sum(c['windows'] for c in coverage['components'].values()), 4517)
         self.assertEqual(
             sum(c['bytes'] for c in coverage['components'].values()),
@@ -240,10 +240,60 @@ class FirstPartyByteCensus115Tests(unittest.TestCase):
                 self.assertEqual(read_va(image, int(unwind['lsda'], 16), len(table)), table)
             row = rows[start]
             if row['id'].startswith('node115-l1map-alloc-'):
-                self.assertEqual(row['dependency'], 'rust-alloc')
-                self.assertEqual(row['relocations']['pointer'], ['records', i, 'relocations'])
+                earlier = row.get('prior_candidate', row)
+                self.assertEqual((earlier['id'], earlier['dependency']), (row['id'], 'rust-alloc'))
+                self.assertEqual(earlier['source']['body_sha256'], byte_progress.digest(raw))
+                self.assertEqual(earlier['relocations']['pointer'], ['records', i, 'relocations'])
                 new.append(size)
         self.assertEqual((len(new), sum(new)), (48, 15300))
+
+        # Check all 48 original helpers, plus nine additional insert_mut bodies.
+        # A partial binding may leave only the original unresolved fields intact.
+        checked = set()
+        for name, mode, count, mismatches in (
+                ('queue-order', 'linked', 14, 0),
+                ('helper-bindings', 'linked', 7, 0),
+                ('helper-bindings', 'partial', 36, 370)):
+            path = f'research/work-items/RE-002-node115-l1map-{name}-link'
+            directory = ROOT / path
+            plan = json.loads((directory / f'{mode}-comparison.json').read_bytes())
+            self.assertEqual(plan['target_sha256'], report['target_sha256'])
+            source = (directory / 'source-code.bin').read_bytes()
+            code = (directory / f'{mode}-code.bin').read_bytes()
+            self.assertEqual(len(plan['records']), count)
+            unequal = 0
+            for i, item in enumerate(plan['records']):
+                start = item['start']
+                self.assertNotIn(start, checked)
+                checked.add(start)
+                self.assertEqual(item.get('registered', True), start in destinations)
+                pos, size = item.get('unlinked_offset', item['source_offset']), item['length']
+                body = bytearray(source[pos:pos+size])
+                self.assertEqual(byte_progress.digest(body), item['source_sha256'])
+                remaining = []
+                for field, dest in zip(item['fields'], item['bindings'], strict=True):
+                    off, kind, addend, symbol = field
+                    self.assertIn(kind, (2, 4, 9))
+                    self.assertEqual(body[off:off+4], bytes(4))
+                    if dest is None:
+                        remaining.append(dict(offset=off, kind=kind, width=4, addend=addend, symbol=symbol))
+                    else:
+                        struct.pack_into('<i', body, off, dest + addend - start - off)
+                native = read_va(image, start, size)
+                self.assertEqual(body, code[item['offset']:item['offset']+size])
+                self.assertEqual(rows[start]['source']['body_sha256'], byte_progress.digest(body))
+                self.assertEqual(item.get('relocations', []), remaining)
+                if mode == 'linked':
+                    self.assertEqual(body, native)
+                    self.assertIsNone(rows[start]['relocations'])
+                else:
+                    self.assertNotEqual(body, native)
+                    self.assertTrue(byte_progress.compare(body, native, remaining)['relocation_qualified'])
+                    self.assertEqual(rows[start]['relocations'], dict(
+                        path=path + '/partial-comparison.json', pointer=['records', i, 'relocations']))
+                    unequal += sum(x != y for x, y in zip(body, native, strict=True))
+            self.assertEqual(unequal, mismatches)
+        self.assertEqual(len(checked & destinations), 48)
 
     def test_occupied_replacement_cleanup_and_bindings(self):
         from freeze_snapshot_115 import read_va
