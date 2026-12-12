@@ -96,6 +96,26 @@ def main():
         check("null object raises", True)
     check("null object makes no calls", calls == [])
 
+    # 6. Throwing emit: the landing pad disposes the temp
+    # and unwinding resumes, for heap and inline temps.
+    def emit_throw(level, field_addr, fmt, file, temp_ptr):
+        raise RuntimeError("emit failed")
+
+    for produce_fn, disposal in (
+            (produce, "delete temp pointer size 8"),
+            (produce_inline, "temp inline: no free")):
+        events = []
+        try:
+            stats_emit({"ptr_0x548": "field-obj",
+                        "field_0x360": "sink"},
+                       produce_fn, emit_throw, events)
+            check("throwing emit propagates", False)
+        except RuntimeError:
+            check("throwing emit propagates", True)
+        check("throwing emit disposes the temp: %s" % disposal,
+              events == ["produce called (vtable slot 0xe8)",
+                         disposal])
+
     print("%d checks pass" % len(CHECKS))
 
 
