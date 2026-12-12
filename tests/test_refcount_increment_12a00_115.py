@@ -71,11 +71,15 @@ def main():
         check(0 <= result <= 0xFFFFFFFF,
               "result for %#x stays in uint32 range" % value)
 
-    # Input guards (model safety, not binary claims).
-    expect_raises(lambda: refcount_increment(-1),
-                  "negative count raises")
-    expect_raises(lambda: refcount_increment(2 ** 32),
-                  "count above uint32 raises")
+    # The +0x40 dword is read at native width.
+    check(refcount_increment(-1) == 0,
+          "negative count reads as uint32 max and wraps")
+    check(refcount_increment(2 ** 32) == 1,
+          "count 2**32 reads as zero")
+    check(refcount_increment(2 ** 32 + 41) == 42,
+          "wide count reads by low dword")
+
+    # Bool/non-integer guards (model safety, not binary claims).
     expect_raises(lambda: refcount_increment(True),
                   "bool count raises")
     expect_raises(lambda: refcount_increment(1.5),
