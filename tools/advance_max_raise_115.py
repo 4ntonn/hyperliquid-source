@@ -15,11 +15,14 @@ MASK64 = (1 << 64) - 1
 
 
 def _u64(value, label):
-    if not isinstance(value, int) or isinstance(value, bool) \
-            or not 0 <= value <= MASK64:
+    # The incoming value arrives in rsi and the current field is a
+    # qword at obj+0xd8/+0xe0, so both are read at unsigned 64-bit
+    # width: bits above bit 63 (or a sign representation) never
+    # participate. Bool/non-integer inputs are still refused.
+    if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("%s is not an unsigned 64-bit value: %r"
                          % (label, value))
-    return value
+    return value & MASK64
 
 
 def advance_past(obj, value):
