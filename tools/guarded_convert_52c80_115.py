@@ -28,8 +28,8 @@ and returns one 32-bit value. In order:
    The exception path (landing-pad entry at 0x5d52cdc, inside
    the routine FDE range) releases the same member and then
    resumes unwinding via the cleanup block at 0x5d52c70; it is
-   documented here, not modelled, because the model has no
-   unwinding.
+   modelled here: a raise from the selection or the
+   conversion appends the release before propagating.
 
 The routine writes nothing to the owner object itself: every
 write it performs is to its own stack frame. No removal or
@@ -103,16 +103,24 @@ def guarded_convert(owner, memory, events=None):
     # and do the address arithmetic at 64-bit width: slot
     # values that differ only above bit 63 are the same qword
     # and take the equal branch.
-    first = owner["slot_0xb50"] & MASK64
-    second = owner["slot_0xb58"] & MASK64
-    if first != second:
-        element_pointer = _load(memory, (first - 0x18) & MASK64)
-    else:
-        end_slot = _load(memory, ((owner["slot_0xb68"] & MASK64) - 8) & MASK64)
-        element_pointer = _load(
-            memory, ((end_slot & MASK64) + 0x200 - 0x18) & MASK64)
-    element_pointer &= MASK64
-    result, target = predicate_value(memory, element_pointer)
+    try:
+        first = owner["slot_0xb50"] & MASK64
+        second = owner["slot_0xb58"] & MASK64
+        if first != second:
+            element_pointer = _load(memory, (first - 0x18) & MASK64)
+        else:
+            end_slot = _load(
+                memory, ((owner["slot_0xb68"] & MASK64) - 8) & MASK64)
+            element_pointer = _load(
+                memory, ((end_slot & MASK64) + 0x200 - 0x18) & MASK64)
+        element_pointer &= MASK64
+        result, target = predicate_value(memory, element_pointer)
+    except Exception:
+        # Landing pad 0x5d52cdc -> cleanup 0x5d52c70: release
+        # the same +0x9c8 member, then resume unwinding.
+        if events is not None:
+            events.append(("release", mutex))
+        raise
     if events is not None:
         events.append(("convert", element_pointer, target))
         events.append(("release", mutex))
