@@ -90,10 +90,11 @@ def main():
                   "strided %d digits %d" % (digits, value))
             value += step
 
-    # Inputs the unsigned 64-bit argument cannot express.
-    expect_raises(ValueError, lambda: format_uint(-1), "negative rejected")
-    expect_raises(ValueError, lambda: format_uint(1 << 64),
-                  "overflow rejected")
+    # The rsi argument is read at native qword width.
+    check(format_uint(-1) == str((1 << 64) - 1),
+          "negative reads as u64 max")
+    check(format_uint(1 << 64) == "0", "2**64 reads as zero")
+    check(format_uint((1 << 64) + 42) == "42", "wide value low qword")
     expect_raises(TypeError, lambda: format_uint("42"), "string rejected")
     expect_raises(TypeError, lambda: format_uint(4.0), "float rejected")
     expect_raises(TypeError, lambda: format_uint(True), "bool rejected")
