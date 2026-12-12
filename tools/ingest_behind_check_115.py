@@ -67,10 +67,12 @@ Assumptions recorded explicitly:
   * The selector oracle returns a 32-bit result; the gate's 0/1
     contract is the usual case and the xor is applied in full.
 
-Out of contract: negative counts take the same unsigned branches as
-the native code only through the selector oracle; the model requires
-count to be a signed 32-bit value and otherwise follows the native
-control flow exactly.
+Negative counts take the same unsigned branches as the native
+code only through the selector oracle. Raw fields are read at
+native width: count/index as the signed 32-bit value at
+struct + 0x650 (wrapping modulo 2**32) and the third-object
+fields as qwords (modulo 2**64); otherwise the model follows
+the native control flow exactly.
 """
 
 BOTTOM_MSG = "Can't ingest_behind file as it doesn't fit at the bottommost level!"
@@ -89,20 +91,16 @@ def wrap32(value):
     return value - (1 << 32) if value >= (1 << 31) else value
 
 
-def _require_qword(value, name):
+def _qword(value, name):
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("%s must be an integer qword" % name)
-    if value < 0 or value > MASK64:
-        raise ValueError("%s out of qword range" % name)
-    return value
+    return value & MASK64
 
 
-def _require_int32(value, name):
+def _int32(value, name):
     if not isinstance(value, int) or isinstance(value, bool):
         raise ValueError("%s must be an integer" % name)
-    if value < -(1 << 31) or value > (1 << 31) - 1:
-        raise ValueError("%s out of signed 32-bit range" % name)
-    return value
+    return wrap32(value)
 
 
 def build_status(out, code, byte1, byte2, msg1, msg2):
@@ -147,7 +145,7 @@ def wrapper_value(index, selector_obj, rec1, rec2, selector):
     ``selector`` is an oracle callable taking
     (selector_obj, index, rec1, rec2) and returning a 32-bit result.
     """
-    index = _require_int32(index, "index")
+    index = _int32(index, "index")
     if index == 0:
         return 1
     result = selector(selector_obj, index, rec1, rec2)
@@ -168,18 +166,18 @@ def check_ingest_behind(source, third, selector, status):
     path. ``selector`` is the oracle callable from wrapper_value.
     """
     struct = source["struct40"]
-    count = _require_int32(struct["count"], "count")
+    count = _int32(struct["count"], "count")
     link = struct["link"]
     index = wrap32(count - 1)
-    rec1 = (_require_qword(third["f20"], "third+0x20"),
-            (_require_qword(third["f28"], "third+0x28") - 8) & MASK64)
-    rec2 = (_require_qword(third["f40"], "third+0x40"),
-            (_require_qword(third["f48"], "third+0x48") - 8) & MASK64)
+    rec1 = (_qword(third["f20"], "third+0x20"),
+            (_qword(third["f28"], "third+0x28") - 8) & MASK64)
+    rec2 = (_qword(third["f40"], "third+0x40"),
+            (_qword(third["f48"], "third+0x48") - 8) & MASK64)
     wrapped = wrapper_value(index, link["selector"], rec1, rec2, selector)
     if wrapped == 0:
         return build_status(status, 4, 0, 0, BOTTOM_MSG, "")
     # Native re-read of the count; assumed stable (see module notes).
-    count2 = _require_int32(struct["count"], "count")
+    count2 = _int32(struct["count"], "count")
     if count2 <= 1:
         third["f390"] = index
         return clean_status(status)
