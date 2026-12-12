@@ -125,6 +125,19 @@ def test_score_scan_past_end_is_a_guard_error():
         raise AssertionError("expected ValueError")
 
 
+def test_nonzero_need_never_reads_scores():
+    # The predicate returns 1 on the first nonzero need sum without
+    # touching the score array, so an object with no "scores" (and no
+    # gate fields) still answers instead of raising the guard error.
+    assert predicate({"needs": [(16, 0, 0)] + [(0, 0, 0)] * 4}) == 1
+
+
+def test_negative_bound_never_reads_scores():
+    # All needs zero and bound -1 (count 1): the scan reads no score,
+    # so a missing "scores" field is not an error on this path either.
+    assert predicate({"needs": ZERO_NEEDS, "flag": 0, "count": 1}) == 0
+
+
 def test_packet_files_present():
     for name in ("README.md", "records.json", "MANIFEST.sha256",
                  "verify.py", "export_excerpts.py", "census.py",
