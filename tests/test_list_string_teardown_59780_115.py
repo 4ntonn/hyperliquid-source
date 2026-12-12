@@ -80,3 +80,33 @@ def test_count_scales_buffer_size():
     ops = list_string_teardown(_holder([], "heap", 6))
     assert ("memset_buffer", 48) in ops, ops
     assert ("free_buffer", 48) in ops, ops
+
+
+def _expect_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_negative_count_is_rejected():
+    _expect_value_error(lambda: list_string_teardown(_holder([], "heap", -1)))
+
+
+def test_fractional_count_is_rejected():
+    _expect_value_error(lambda: list_string_teardown(_holder([], "heap", 1.5)))
+
+
+def test_unknown_buffer_kind_is_rejected():
+    _expect_value_error(lambda: list_string_teardown(_holder([], "inlnie", 1)))
+
+
+def test_negative_heap_capacity_is_rejected():
+    _expect_value_error(
+        lambda: list_string_teardown(_holder([_heap(-1)], "heap", 1)))
+
+
+def test_unknown_string_field_kind_is_rejected():
+    _expect_value_error(
+        lambda: list_string_teardown(_holder([("shrot", 3)], "heap", 1)))
