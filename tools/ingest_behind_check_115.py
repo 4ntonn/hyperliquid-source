@@ -16,16 +16,16 @@ bound to provenance/artifacts.json digest a6e2897c...5301):
     count  = signed32(struct + 0x650)
     link   = struct + 0x30            (a link object)
     wrapper(source, third, count - 1)  (32-bit wrap; see wrapper_value)
-    if wrapper == 0:
+    if (wrapper & 0xff) == 0:
         build_status(status_out, 4, 0, 0, BOTTOM_MSG, "")
         return status_out
-    count2 = signed32(struct + 0x650)  (re-read; assumed stable)
+    count2 = signed32([source + 0x40] + 0x650)
     if count2 <= 1:
         third + 0x390 = count - 1     (first read, 32-bit)
         status_out = OK               (clean path below)
         return status_out
-    array = link + 0xad8               (24-byte records, count entries)
-    for record in array[0:count-1]:    (the last record is NOT scanned)
+    array = link + 0xad8               (24-byte records, original link)
+    for record in array[0:count2-1]:    (the last record is NOT scanned)
         begin, end = record + 0x00, record + 0x08  (8-byte elements)
         for element in elements(begin, end):
             if [element + 0x18] == 0:
@@ -58,14 +58,12 @@ full because the gate's observable output IS the Status contents):
     clean path nor the builder, so they are outside this model.)
 
 Assumptions recorded explicitly:
-  * The count at struct + 0x650 does not change between the gate's two
-    reads (no intervening write to it exists in the gate or wrapper).
-  * The caller supplies at least count - 1 records; a shorter array
-    would read out of bounds natively and is rejected here.
+  * The caller supplies each record reached by the scan. A missing
+    record raises at its first use, after any earlier error return.
   * Element pointers are non-null; a null element would fault natively
     and is rejected here.
-  * The selector oracle returns a 32-bit result; the gate's 0/1
-    contract is the usual case and the xor is applied in full.
+  * The selector oracle returns a 32-bit result. The wrapper inverts
+    bit zero in EAX. The gate tests AL only.
 
 Negative counts take the same unsigned branches as the native
 code only through the selector oracle. Raw fields are read at
@@ -169,28 +167,33 @@ def check_ingest_behind(source, third, selector, status):
     count = _int32(struct["count"], "count")
     link = struct["link"]
     index = wrap32(count - 1)
-    rec1 = (_qword(third["f20"], "third+0x20"),
-            (_qword(third["f28"], "third+0x28") - 8) & MASK64)
-    rec2 = (_qword(third["f40"], "third+0x40"),
-            (_qword(third["f48"], "third+0x48") - 8) & MASK64)
-    wrapped = wrapper_value(index, link["selector"], rec1, rec2, selector)
-    if wrapped == 0:
+    # At zero, 0x5ebd14f returns 1 before reading the selector inputs.
+    if index:
+        current = source["struct40"]
+        first = _qword(third["f20"], "third+0x20")
+        selector_obj = current["link"]["selector"]
+        rec1 = (first, (_qword(third["f28"], "third+0x28") - 8) & MASK64)
+        rec2 = (_qword(third["f40"], "third+0x40"),
+                (_qword(third["f48"], "third+0x48") - 8) & MASK64)
+        wrapped = wrapper_value(index, selector_obj, rec1, rec2, selector)
+    else:
+        wrapped = 1
+    if (wrapped & 0xff) == 0:
         return build_status(status, 4, 0, 0, BOTTOM_MSG, "")
-    # Native re-read of the count; assumed stable (see module notes).
-    count2 = _int32(struct["count"], "count")
+    # 0x5ebd210 reloads through source. R14 keeps the original link
+    # and R12D keeps the original index until the success store.
+    count2 = _int32(source["struct40"]["count"], "count")
     if count2 <= 1:
         third["f390"] = index
         return clean_status(status)
     array = link["array"]
-    if len(array) < count - 1:
-        raise ValueError("record array shorter than count - 1")
-    for record in array[:count - 1]:
-        for element in record:
+    for pos in range(count2 - 1):
+        if pos >= len(array):
+            raise ValueError("record array shorter than reloaded count - 1")
+        for element in array[pos]:
             if element is None:
                 raise ValueError("null element pointer")
-            if not isinstance(element, int) or isinstance(element, bool):
-                raise ValueError("element +0x18 field must be an integer")
-            if element == 0:
+            if _qword(element, "element +0x18 field") == 0:
                 return build_status(status, 4, 0, 0, UPPER_MSG, "")
     third["f390"] = index
     return clean_status(status)
