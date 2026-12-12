@@ -35,8 +35,11 @@ object offset other than +0x333 (the gate byte) and +0x360
 (whose address, not contents, is passed to the emit call), and
 writes nothing besides the record reset above. Its landing-pad
 entry at 0x5d51e62 jumps to the cleanup block at 0x5d51d54,
-which disposes the temp string and resumes unwinding; the
-exception path is recorded, not modelled as a normal return.
+which disposes the temp string and resumes unwinding. The
+exception path is modelled for the emit call: a throwing
+emit disposes the temp and the exception propagates, with
+the record reset not run. A throwing build returns no temp
+to dispose.
 
 NOT modelled: what the build or emit callees do with their
 arguments, what the object/record denote, or behaviour on
@@ -69,6 +72,13 @@ class TempString:
         return "temp+0x10" if self.inline else "heap-buffer"
 
 
+def _dispose_temp(temp, events):
+    if not temp.inline:
+        events.append("delete temp pointer size %d" % (temp.capacity + 1))
+    else:
+        events.append("temp inline: no free")
+
+
 def record_reset(obj, record, build, emit, events):
     """Run the pinned behaviour.
 
@@ -92,13 +102,17 @@ def record_reset(obj, record, build, emit, events):
         return "returned"
     temp = build("temp-slot", record)
     events.append("build called")
-    emit(EMIT_LEVEL, "object+0x360", FORMAT_STRING, FILE_STRING,
-         temp.pointer)
+    try:
+        emit(EMIT_LEVEL, "object+0x360", FORMAT_STRING, FILE_STRING,
+             temp.pointer)
+    except Exception:
+        # Landing pad 0x5d51e62 -> cleanup 0x5d51d54: dispose
+        # the temp, then resume unwinding. The record reset
+        # below does not run on this path.
+        _dispose_temp(temp, events)
+        raise
     events.append("emit called")
-    if not temp.inline:
-        events.append("delete temp pointer size %d" % (temp.capacity + 1))
-    else:
-        events.append("temp inline: no free")
+    _dispose_temp(temp, events)
     old_pointer = record["ptr_0x08"]
     record["byte_0x00"] = 0
     record["word_0x04"] = 0
