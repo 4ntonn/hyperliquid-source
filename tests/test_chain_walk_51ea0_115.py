@@ -146,6 +146,28 @@ def main():
     check("slot qword wrap equals sentinel",
           calls[-1] == ("virtual", "n1", "heap-ptr"))
 
+    # 9. A throwing virtual call still disposes the temp: the
+    # landing pad runs _M_dispose and resumes unwinding, for both
+    # the heap and inline temp forms.
+    for inline, tail in ((False, "delete temp pointer size 8"),
+                         (True, "temp inline: no free")):
+        events = []
+
+        def setup2_form(slot, value, inline=inline):
+            return TempString("ptr", 7, inline)
+
+        def virtual_throws(dst, node, temp):
+            raise RuntimeError("virtual threw")
+
+        try:
+            chain_walk(bytearray(16), source_with(chain([3])), SENTINEL,
+                       lambda a, s: "v", setup2_form,
+                       virtual_throws, events)
+            check("virtual throw propagates", False)
+        except RuntimeError:
+            check("virtual throw propagates", True)
+        check("virtual throw disposes temp", events[-1] == tail)
+
     print("%d checks pass" % len(CHECKS))
 
 
