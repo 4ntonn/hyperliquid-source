@@ -69,3 +69,21 @@ def test_negative_inner_count_is_rejected():
     except ValueError:
         return
     raise AssertionError("expected ValueError")
+
+
+def test_count_read_once_after_all_chunks():
+    reads = []
+
+    class Holder(dict):
+        def __getitem__(self, field):
+            reads.append(field)
+            return super().__getitem__(field)
+
+    def slots():
+        yield None
+        reads.append("end")
+
+    holder = Holder(slots=slots(), inner_count=(1 << 61) + 3)
+    ops = chunked_array_teardown(holder, ROUTINES[0x5D5A270])
+    assert ops == [("free_chunk", 0x1F8), ("free_inner", 24)]
+    assert reads == ["slots", "end", "inner_count"]

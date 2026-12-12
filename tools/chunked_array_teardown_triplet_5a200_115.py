@@ -47,17 +47,14 @@ def chunked_array_teardown(holder, chunk_size):
     Returns the ordered op list."""
     if holder is None:
         return []
-    # inner_count is the qword at holder+0x08: reject negative,
-    # fractional or wider-than-qword values instead of emitting a
-    # negative or fractional inner free size.
-    if not isinstance(holder["inner_count"], int) \
-            or isinstance(holder["inner_count"], bool) \
-            or not 0 <= holder["inner_count"] <= MASK64:
-        raise ValueError("inner_count must be an unsigned 64-bit integer")
     ops = []
     for _slot in holder["slots"]:
         ops.append(("free_chunk", chunk_size))
-    ops.append(("free_inner", (holder["inner_count"] * 8) & MASK64))
+    # The tail reads +0x08 only after traversing the slot range.
+    count = holder["inner_count"]
+    if not isinstance(count, int) or isinstance(count, bool) or not 0 <= count <= MASK64:
+        raise ValueError("inner_count must be an unsigned 64-bit integer")
+    ops.append(("free_inner", (count * 8) & MASK64))
     return ops
 
 
