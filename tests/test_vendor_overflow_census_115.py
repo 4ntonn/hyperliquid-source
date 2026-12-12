@@ -43,7 +43,7 @@ class VendorOverflowCensus115Tests(unittest.TestCase):
         rows = [r for r in coverage['windows'] if r['id'].startswith('node115-ovf-vendor-')]
         self.assertEqual(len(rows), 237)
         self.assertEqual(sum(r['bytes'] for r in rows), 183902)
-        self.assertEqual(sum(int(r['raw_equal']) for r in rows), 84)
+        self.assertEqual(sum(int(r['raw_equal']) for r in rows), 98)
         bound = {}
         for name in (
             'p256-keccak-sha2-link',
@@ -60,6 +60,8 @@ class VendorOverflowCensus115Tests(unittest.TestCase):
             'parking-lot-link',
             'tokio-timer-link',
             'unicode-width-link',
+            'memchr-link',
+            'primitive-types-link',
         ):
             link = PACKET.parent / ('RE-002-node115-' + name) / 'linked-comparison.json'
             for match in json.loads(link.read_bytes())['records']:
@@ -78,9 +80,23 @@ class VendorOverflowCensus115Tests(unittest.TestCase):
             self.assertEqual(match['control_mismatches'], len(match['fields']))
             self.assertNotIn(match['id'], bound)
             bound[match['id']] = match['sha256']
-        self.assertTrue({m['id'] for m in reports if m not in direct}.isdisjoint(bound))
+        trials = {m['id'] for m in reports if m not in direct}
+        self.assertTrue(trials.isdisjoint(bound))
+        reserve = PACKET.parent / 'RE-002-node115-serde-json-reserve-link' / 'linked-comparison.json'
+        proof = json.loads(reserve.read_bytes())
+        readers = [m for m in proof['records'] if m['id'].startswith('node115-ovf-vendor-')]
+        self.assertEqual({m['id'] for m in readers}, trials)
+        self.assertEqual(len(proof['reserve']['candidates']), 35)
+        self.assertEqual(proof['reserve']['anchor'], 0x5c51d70)
+        calls = [f for m in readers for f in m['fields'] if f['role'] == 'reserve']
+        self.assertEqual(len(calls), 11)
+        self.assertEqual({f['destination'] for f in calls}, {proof['reserve']['helper']})
+        for match in readers:
+            self.assertTrue(all(f['basis'] == 'direct' for f in match['fields']))
+            self.assertEqual(match['direct_raw_equal_bytes'], match['length'])
+            bound[match['id']] = match['sha256']
         placed = [r for r in rows if r['id'] in bound]
-        self.assertEqual(len(placed), 76)
+        self.assertEqual(len(placed), 90)
         for row in placed:
             self.assertTrue(row['raw_equal'])
             self.assertEqual(row['source']['body_sha256'], bound[row['id']])
