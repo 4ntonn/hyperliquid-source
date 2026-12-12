@@ -81,3 +81,25 @@ def test_wrong_field_count_raises():
     except ValueError:
         return
     raise AssertionError("expected ValueError for a 3-field record")
+
+
+def _expect_value_error(fn):
+    try:
+        fn()
+    except ValueError:
+        return
+    raise AssertionError("expected ValueError")
+
+
+def test_negative_buffer_size_is_rejected():
+    _expect_value_error(lambda: record_teardown(_holder([], -0x130)))
+
+
+def test_negative_heap_capacity_is_rejected():
+    _expect_value_error(lambda: record_teardown(
+        _holder([[SHORT, SHORT, SHORT, _heap(-2)]], 0x130)))
+
+
+def test_unknown_field_kind_is_rejected():
+    _expect_value_error(lambda: record_teardown(
+        _holder([[SHORT, SHORT, SHORT, ("shrot", 3)]], 0x130)))
