@@ -24,12 +24,22 @@ the null begin).
 
 FIELD_OFFSETS = (0x100, 0xE0, 0x50, 0x30)
 STRIDE = 0x130
+MASK64 = (1 << 64) - 1
+
+
+def _check_size(name, value):
+    if not isinstance(value, int) or isinstance(value, bool) \
+            or not 0 <= value <= MASK64:
+        raise ValueError("%s must be an unsigned 64-bit integer" % name)
 
 
 def dispose_field(field):
     """field is ("short",) or ("heap", capacity). Returns the op."""
     if field[0] == "short":
         return "skip_short_field"
+    if field[0] != "heap":
+        raise ValueError("unknown field kind %r" % (field[0],))
+    _check_size("capacity", field[1])
     return ("free_field", field[1] + 1)
 
 
@@ -38,6 +48,8 @@ def record_teardown(holder):
     "buffer": None|size}.
     Returns the ordered op list."""
     elements = holder["elements"]
+    if holder["buffer"] is not None:
+        _check_size("buffer", holder["buffer"])
     if holder["buffer"] is None:
         if elements:
             raise ValueError("null buffer with a non-empty range")
