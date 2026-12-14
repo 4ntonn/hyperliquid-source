@@ -158,6 +158,65 @@ def test_bool_and_float_fields_refuse():
         except ValueError:
             pass
 
+def test_exact_shapes_and_link_validation():
+    class LyingPayload(dict):
+        def __getitem__(self, key):
+            return 999
+
+    class FakeNode(Node):
+        @property
+        def payload(self):
+            return {"a70": 777, "a78": 777}
+
+        @payload.setter
+        def payload(self, value):
+            pass
+
+    header = Header()
+    good = Node({"a70": 5, "a78": 1})
+    try:
+        link(header, [good, 42])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-Node in link accepted")
+    assert header.first is header
+    assert good.next is None
+    link(header, [good])
+    assert sum_a70(header) == 5
+    link(header, [])
+    assert sum_a70(header) == 0
+    try:
+        link(Header(), "ab")
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("str nodes accepted")
+    bad = Header()
+    link(bad, [Node(LyingPayload(a70=5, a78=1))])
+    try:
+        sum_a70(bad)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("dict-subclass payload accepted")
+    bad = Header()
+    try:
+        link(bad, [FakeNode({"a70": 5, "a78": 1})])
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("Node subclass accepted")
+    calls = []
+    try:
+        composite(make_outer([]), 42)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("non-callable G accepted")
+    assert calls == []
+
+
 TESTS = [v for k, v in sorted(globals().items())
          if k.startswith("test_")]
 
