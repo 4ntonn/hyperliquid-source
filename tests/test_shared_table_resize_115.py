@@ -155,6 +155,44 @@ def test_header_count_read_at_qword_width():
     assert free_size((1 << 64) + 3) == 56
     assert free_size((1 << 60) + 1) == 24
 
+
+def test_exact_obj_hw_entries_and_count_shapes():
+    class Sneaky(int):
+        def __le__(self, other):
+            return True
+
+    class SwallowObj(Obj):
+        def __setattr__(self, name, value):
+            pass
+
+    class LyingEntries(list):
+        def __reversed__(self):
+            return iter([(None, Control(1, 1))])
+
+    for fn in (lambda: size_for_hw(Sneaky(1000)),
+               lambda: size_for_hw(True),
+               lambda: allocation_bytes(Sneaky(8)),
+               lambda: free_size(Sneaky(3)),
+               lambda: replace(SwallowObj(), 4),
+               lambda: replace(Obj(), Sneaky(1000)),
+               lambda: release_table(Table(1, LyingEntries([])), True),
+               lambda: Control(True, 1)):
+        try:
+            fn()
+        except ValueError:
+            pass
+        else:
+            raise AssertionError("inexact obj/hw/entries shape accepted")
+    control = Control(1, 0)
+    control.weak = True
+    try:
+        release_table(Table(1, [(None, control)]), True)
+    except ValueError:
+        pass
+    else:
+        raise AssertionError("bool weak half accepted as sentinel")
+    assert control.use == 1 and control.dispose_calls == 0
+
 TESTS = [
     test_sizing_small,
     test_sizing_loop,
@@ -171,6 +209,7 @@ TESTS = [
     test_dispose_helper_weak_paths,
     test_free_sizes,
     test_header_count_read_at_qword_width,
+    test_exact_obj_hw_entries_and_count_shapes,
 ]
 
 
@@ -184,3 +223,4 @@ def main():
 
 if __name__ == "__main__":
     sys.exit(main())
+
