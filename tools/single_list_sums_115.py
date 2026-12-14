@@ -61,6 +61,16 @@ class Header:
 
 def link(header, nodes):
     """Chain ``nodes`` after ``header`` in order; terminates at header."""
+    if type(header) is not Header:
+        raise ValueError("header is not an exact Header: %r" % (header,))
+    if type(nodes) not in (list, tuple) or any(
+            type(node) is not Node for node in nodes):
+        raise ValueError("nodes must be exact Node instances in a list")
+    if len({id(node) for node in nodes}) != len(nodes):
+        raise ValueError("nodes must not repeat in the chain")
+    if not nodes:
+        header.first = header
+        return header
     prev = header
     for node in nodes:
         if prev is header:
@@ -73,16 +83,29 @@ def link(header, nodes):
 
 
 def _sum_field(header, field):
+    if type(header) is not Header:
+        raise ValueError("header is not an exact Header: %r" % (header,))
     total = 0
     node = header.first
     seen = set()
     while node is not header:
+        if type(node) is not Node:
+            raise ValueError("node is not an exact Node: %r" % (node,))
         if id(node) in seen:
             raise ValueError("non-terminating chain: node revisited")
         seen.add(id(node))
+        if type(node.payload) is not dict:
+            raise ValueError("payload is not an exact dict: %r"
+                             % (node.payload,))
         total = (total + _exact_qword(node.payload[field], field)) & MASK64
         node = node.next
     return total
+
+
+def _inner(outer):
+    if type(outer) is not Outer or type(outer.inner) is not Inner:
+        raise ValueError("outer and inner must be exact instances")
+    return outer.inner
 
 
 def sum_a70(header):
@@ -113,12 +136,12 @@ class Outer:
 
 def getter_a(outer):
     """Getter 0x5eeb510: (window A sum, 1)."""
-    return sum_a70(outer.inner.list_header), 1
+    return sum_a70(_inner(outer).list_header), 1
 
 
 def getter_b(outer):
     """Getter 0x5eeb540: (window B sum, 1)."""
-    return sum_a78(outer.inner.list_header), 1
+    return sum_a78(_inner(outer).list_header), 1
 
 
 def composite(outer, g_func):
@@ -126,7 +149,11 @@ def composite(outer, g_func):
 
     ``g_func`` stands in for the 0x5f6ad70 callee by contract.
     """
-    inner = outer.inner
+    inner = _inner(outer)
+    if type(inner.record) is not dict:
+        raise ValueError("record is not an exact dict: %r" % (inner.record,))
+    if not callable(g_func):
+        raise ValueError("G callee is not callable")
     # Validate the record/field30 qwords before calling G, so a
     # malformed operand refuses with no callee side effect.
     record_a70 = _exact_qword(inner.record["a70"], "record a70")
