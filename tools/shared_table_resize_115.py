@@ -58,6 +58,18 @@ MASK64 = (1 << 64) - 1
 SENTINEL = 0x100000001
 
 
+def _exact_int(value, name):
+    if type(value) is not int:
+        raise ValueError("%s must be an exact integer" % name)
+    return value
+
+
+def _exact_bool(value, name):
+    if type(value) is not bool:
+        raise ValueError("%s must be an exact bool" % name)
+    return value
+
+
 class AllocationError(Exception):
     """operator new called with -1 (the N >> 59 guard tripped)."""
 
@@ -68,6 +80,7 @@ def size_for_hw(hw):
     Mirrors the window's branches: hw <= 8 gives k = 3, N = 8;
     otherwise k is the smallest value >= 4 with 2**k >= hw.
     """
+    hw = _exact_int(hw, "hardware_concurrency")
     if hw <= 8:
         return (3, 8)
     k = 4
@@ -78,6 +91,7 @@ def size_for_hw(hw):
 
 def allocation_bytes(n):
     """Allocation size for N entries, or raise on the overflow guard."""
+    n = _exact_int(n, "entry count")
     if n >> 59:
         raise AllocationError("N %d overflows the size guard" % n)
     return 16 * n + 8
@@ -87,8 +101,8 @@ class Control:
     """A libstdc++-shaped control block (vtable + use/weak counts)."""
 
     def __init__(self, use, weak):
-        self.use = use & MASK32
-        self.weak = weak & MASK32
+        self.use = _exact_int(use, "use count") & MASK32
+        self.weak = _exact_int(weak, "weak count") & MASK32
         self.dispose_calls = 0
         self.destroy_calls = 0
         self.call_order = []
@@ -118,8 +132,17 @@ class Obj:
         self.log = log
 
 
+def _check_control(control):
+    if not isinstance(control, Control):
+        raise ValueError("control must be a Control")
+    _exact_int(control.use, "use count")
+    _exact_int(control.weak, "weak count")
+    return control
+
+
 def dispose_helper(control):
     """The 0x5d35070 helper: dispose, weak decrement, maybe destroy."""
+    _check_control(control)
     control.dispose()
     old_weak = control.weak
     control.weak = (old_weak - 1) & MASK32
@@ -134,6 +157,8 @@ def release_entry(control, single_threaded):
     LOCK XADD (zero); the observable result is the same in this
     model, and both arms are tested.
     """
+    _check_control(control)
+    _exact_bool(single_threaded, "single_threaded")
     if ((control.weak << 32) | control.use) == SENTINEL:
         control.use = 0
         control.weak = 0
@@ -148,6 +173,16 @@ def release_entry(control, single_threaded):
 
 def release_table(table, single_threaded):
     """The release loop as written: last entry to first, nulls skipped."""
+    if type(table) is not Table:
+        raise ValueError("table must be an exact Table")
+    if type(table.entries) is not list:
+        raise ValueError("table entries must be an exact list")
+    _exact_bool(single_threaded, "single_threaded")
+    for entry in table.entries:
+        if type(entry) is not tuple or len(entry) != 2:
+            raise ValueError("table entry must be an exact pair")
+        if entry[1] is not None:
+            _check_control(entry[1])
     for _ptr, control in reversed(table.entries):
         if control is None:
             continue
@@ -156,7 +191,7 @@ def release_table(table, single_threaded):
 
 def free_size(header_count):
     """Sized delete[] bytes for a released table (header base)."""
-    if not isinstance(header_count, int) or isinstance(header_count, bool):
+    if type(header_count) is not int:
         raise ValueError("header_count is not a qword: %r"
                          % (header_count,))
     return (16 * (header_count & MASK64) + 8) & MASK64
@@ -171,6 +206,10 @@ def replace(obj, hw, single_threaded=False):
     observability for the leak) and whether anything was freed
     (never, from this window).
     """
+    if type(obj) is not Obj:
+        raise ValueError("obj must be an exact Obj")
+    _exact_int(hw, "hardware_concurrency")
+    _exact_bool(single_threaded, "single_threaded")
     dropped_old = obj.array
     obj.array = None  # entry zero-store (0x5f0b431)
     k, n = size_for_hw(hw)
