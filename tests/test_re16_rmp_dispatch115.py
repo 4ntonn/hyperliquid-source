@@ -1,6 +1,7 @@
 import json
 import pathlib
 import struct
+import os
 import sys
 import tempfile
 import unittest
@@ -80,6 +81,30 @@ class RmpFrontEnd115(unittest.TestCase):
         self.assertEqual(sorted(m), ["cases", "negative_controls", "negative_detected"])
         self.assertEqual(m["negative_controls"], m["negative_detected"])
         self.assertEqual(struct.calcsize("<QQ"), 16)
+
+
+
+class Re16RmpDispatch115ExactShapeTests(unittest.TestCase):
+    def test_inexact_inputs_refused(self):
+        import importlib.util
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        spec = importlib.util.spec_from_file_location(
+            'tool_exact', os.path.join(root, 'tools', 're16_rmp_dispatch115.py'))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        with self.assertRaises(ValueError):
+            tool.fail(123)
+        with self.assertRaises(ValueError):
+            tool.be('ab', 0, 1)
+        with self.assertRaises(ValueError):
+            tool.normalise(True)
+        with self.assertRaises(ValueError):
+            tool.out_bytes(True, b'x')
+        with self.assertRaises(ValueError):
+            tool.describe(123)
+        self.assertEqual(tool.be(b'\x01\x00', 0, 2), 256)
+        self.assertEqual(tool.normalise(0x91), (0x90, 1))
+        tool._exact_tables()
 
 
 if __name__ == "__main__":
