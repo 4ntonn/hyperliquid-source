@@ -21,7 +21,9 @@ differential.py under Unicorn emulation.
 
 import random
 import struct
+import os
 import sys
+import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -210,6 +212,34 @@ def main():
 
     print("%d checks pass" % CHECKS)
     return 0
+
+
+
+class ValueWiden57ae540ExactShapeTests(unittest.TestCase):
+    def test_inexact_inputs_refused(self):
+        import importlib.util
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        spec = importlib.util.spec_from_file_location(
+            'tool_exact', os.path.join(root, 'tools', 'value_widen_57ae540.py'))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        with self.assertRaises(ValueError):
+            tool._residue(True, 1)
+        with self.assertRaises(ValueError):
+            tool._residue(256, type("I", (int,), {})(1))
+        with self.assertRaises(ValueError):
+            tool._dispatch_residue("x", 1)
+        inp = bytearray(32)
+        inp[0] = 1
+        inp[1] = 7
+        with self.assertRaises(ValueError):
+            tool.widen(type("B", (bytes,), {})(bytes(inp)), bytearray(24))
+        with self.assertRaises(ValueError):
+            tool.widen(bytes(inp), type("BA", (bytearray,), {})(24))
+        out = bytearray(24)
+        self.assertEqual(tool.widen(bytes(inp), out), 1)
+        self.assertEqual((out[0], out[8]), (1, 7))
+        tool._exact_tables()
 
 
 if __name__ == "__main__":
