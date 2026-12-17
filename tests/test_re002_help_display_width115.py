@@ -1,3 +1,4 @@
+import os
 import importlib.util
 import json
 from pathlib import Path
@@ -34,3 +35,31 @@ class DisplayWidthCalls(unittest.TestCase):
         changed[offset:offset + 2] = bytes.fromhex("31c2")
         with self.assertRaisesRegex(ValueError, "changed call-site"):
             self.subject.call_sites(changed, self.fdes)
+
+
+
+class Re002HelpDisplayWidth115ExactShapeTests(unittest.TestCase):
+    def test_inexact_inputs_refused(self):
+        import importlib.util
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        __import__('sys').path.insert(0, os.path.join(root, 'tools'))
+        __import__('sys').path.insert(0, os.path.join(root, 'research', 'work-items', 'RE-002-node115-help-display-width'))
+        spec = importlib.util.spec_from_file_location(
+            'tool_exact', os.path.join(root, 'research', 'work-items', 'RE-002-node115-help-display-width', 'verify.py'))
+        tool = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(tool)
+        class _B(bytes):
+            pass
+        class _D(dict):
+            pass
+        tool._exact_tables()
+        with self.assertRaises(ValueError):
+            tool.leaf_bit(_B(b'\x01' * 128), {0: 0}, 0)
+        with self.assertRaises(ValueError):
+            tool.leaf_bit(b'\x01' * 128, {0: 0}, True)
+        with self.assertRaises(ValueError):
+            tool.expected_stream(_D())
+        with self.assertRaisesRegex(ValueError, 'must be an exact Path'):
+            tool.packages('x', True)
+        self.assertTrue(tool.leaf_bit(b'\x01' * 128, {0: 0}, 0))
+
