@@ -162,11 +162,13 @@ def main():
             tgt = TEXT_OFF + i + 0x1000 + 5 + rel
             if tgt in found:
                 found[tgt][0 if b == 0xE8 else 1].append(hex(TEXT_OFF + i + 0x1000))
+    census_ok = True
     for tgt, (e8, e9) in CENSUS.items():
         g8, g9 = found[tgt]
         if g8 != e8 or g9 != e9:
-            fail(f"census {hex(tgt)} E8 {g8} E9 {g9}"); ok = False
-    print("PASS E8/E9 census")
+            fail(f"census {hex(tgt)} E8 {g8} E9 {g9}"); ok = False; census_ok = False
+    if census_ok:
+        print("PASS E8/E9 census")
 
     # Tree walk via readelf -r RELATIVE map.
     rela = {}
