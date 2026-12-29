@@ -10,6 +10,14 @@ import action_wire_d1_method_context_115 as subject
 from elf_index import sections
 
 
+class ManifestEntriesExact(unittest.TestCase):
+    def test_manifest_entries_exact(self):
+        packet = ROOT / 'research/work-items/RE-005-node115-d1-method-context'
+        lines = [ln for ln in (packet / 'MANIFEST.sha256').read_text(encoding='utf-8').splitlines() if ln.strip()]
+        self.assertEqual({ln.split(None, 1)[1].strip() for ln in lines}, {'README.md', 'disassembly.txt', 'records.json'})
+        self.assertEqual(len(lines), 3)
+
+
 class D1MethodContextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
