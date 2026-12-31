@@ -15,8 +15,6 @@ output is parsed and the binary is never executed. Standard library only.
 
 import argparse
 import bisect
-import collections
-import fractions
 import hashlib
 import json
 import math
